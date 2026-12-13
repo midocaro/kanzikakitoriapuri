@@ -336,8 +336,8 @@ function createDrawingController(canvas) {
     }
     if (e.pointerType === 'touch') {
       if (penOnlyMode) return false;
-      if (!e.isPrimary) return false;
-      if ((e.width && e.width > 22) || (e.height && e.height > 22)) return false;
+      // 指先（通常25〜60px程度）は許可し、手のひら全体（90px超）のみ除外
+      if ((e.width && e.width > 90) || (e.height && e.height > 90)) return false;
       return true;
     }
     return false;
