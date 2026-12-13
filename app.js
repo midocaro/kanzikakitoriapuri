@@ -5,7 +5,7 @@ let allQuestions = [];
 let currentList = [];
 let currentIndex = 0;
 let score = 0;
-let canvases = []; // 文字マスごとの描画管理オブジェクト配列
+let drawer = null;
 
 // Web Audio API 効果音
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -39,6 +39,9 @@ function playTone(isCorrect) {
 
 // 初期化：GASから問題データを一括取得
 window.addEventListener('DOMContentLoaded', async () => {
+  const canvas = document.getElementById('handwriting-canvas');
+  drawer = createDrawingController(canvas);
+
   try {
     const res = await fetch(GAS_WEB_APP_URL);
     const data = await res.json();
@@ -84,38 +87,31 @@ function startQuiz(category) {
   renderQuestion();
 }
 
-// 問題表示と文字数に応じたCanvas生成
+// 問題文の対象箇所を強調表示（<b>タグがない場合は読みと一致する部分を自動強調）
+function formatSentence(sentence, reading) {
+  if (sentence.includes('<b>')) return sentence;
+  if (reading && sentence.includes(reading)) {
+    return sentence.replace(reading, `<b>${reading}</b>`);
+  }
+  return sentence;
+}
+
+// 問題表示
 function renderQuestion() {
   const q = currentList[currentIndex];
   document.getElementById('progress-badge').textContent = `${currentIndex + 1} / ${currentList.length}`;
   document.getElementById('reading-hint').textContent = `よみ：${q.reading}`;
-  document.getElementById('sentence-text').innerHTML = q.sentence;
+  document.getElementById('sentence-text').innerHTML = formatSentence(q.sentence, q.reading);
 
-  // UIリセット
+  // UI・キャンバスリセット
+  drawer.clear();
   document.getElementById('feedback-area').classList.add('hidden');
   document.getElementById('draw-controls').classList.remove('hidden');
   document.getElementById('next-controls').classList.add('hidden');
   document.getElementById('btn-check').disabled = false;
-
-  const wrapper = document.getElementById('canvas-wrapper');
-  wrapper.innerHTML = '';
-  canvases = [];
-
-  const charCount = q.answer.length;
-  for (let i = 0; i < charCount; i++) {
-    const box = document.createElement('div');
-    box.className = 'char-box';
-    const canvas = document.createElement('canvas');
-    canvas.width = 240;
-    canvas.height = 240;
-    box.appendChild(canvas);
-    wrapper.appendChild(box);
-
-    canvases.push(createDrawingController(canvas));
-  }
 }
 
-// 各Canvasの描画＆ストローク座標記録コントローラ
+// 横長Canvasの描画＆ストローク座標記録コントローラ
 function createDrawingController(canvas) {
   const ctx = canvas.getContext('2d');
   ctx.lineWidth = 7;
@@ -159,7 +155,7 @@ function createDrawingController(canvas) {
     ctx.stroke();
   });
 
-  function endStroke(e) {
+  function endStroke() {
     if (!isDrawing) return;
     isDrawing = false;
     if (currentX.length > 0) {
@@ -189,29 +185,24 @@ function createDrawingController(canvas) {
   };
 }
 
-// 1画もどす（一番後ろの書かれているマスから1画消す）
+// 1画もどす
 document.getElementById('btn-undo').addEventListener('click', () => {
-  for (let i = canvases.length - 1; i >= 0; i--) {
-    if (canvases[i].getStrokes().length > 0) {
-      canvases[i].undo();
-      break;
-    }
-  }
+  drawer.undo();
 });
 
 // ぜんぶ消す
 document.getElementById('btn-clear').addEventListener('click', () => {
-  canvases.forEach(c => c.clear());
+  drawer.clear();
 });
 
-// 1マス分のストロークをGoogle手書き認識APIに送信して候補を取得
-async function recognizeChar(strokes) {
+// 横長キャンバス全体のストロークをGoogle手書き認識APIに送信して単語候補を取得
+async function recognizeText(strokes) {
   if (strokes.length === 0) return [];
   const url = "https://inputtools.google.com/request?ime=handwriting&app=mobilesearch&cs=1&oe=UTF-8";
   const payload = {
     options: "enable_pre_space",
     requests: [{
-      writing_guide: { writing_area_width: 240, writing_area_height: 240 },
+      writing_guide: { writing_area_width: 900, writing_area_height: 260 },
       ink: strokes,
       language: "ja"
     }]
@@ -224,38 +215,52 @@ async function recognizeChar(strokes) {
   });
   const data = await res.json();
   if (data[0] === "SUCCESS") {
-    return data[1][0][1]; // 認識候補の配列（例: ["起", "記", "紀"...]）
+    return data[1][0][1]; // 認識候補の配列（例: ["起きる", "おきる", "起きろ"...]）
   }
   return [];
 }
 
+// 字形が酷似しているひらがな・カタカナのゆらぎを正規化
+function normalizeKana(str) {
+  return str
+    .replace(/リ/g, 'り')
+    .replace(/ヘ/g, 'へ')
+    .replace(/ベ/g, 'べ')
+    .replace(/ペ/g, 'ぺ')
+    .replace(/ニ/g, 'に')
+    .replace(/カ/g, 'か')
+    .replace(/ト/g, 'と')
+    .trim();
+}
+
 // 判定ボタン処理
 document.getElementById('btn-check').addEventListener('click', async () => {
+  const strokes = drawer.getStrokes();
+  if (strokes.length === 0) {
+    alert("文字を書いてから「判定する」を押してください。");
+    return;
+  }
+
   const btnCheck = document.getElementById('btn-check');
   btnCheck.disabled = true;
 
   const q = currentList[currentIndex];
-  const expectedChars = [...q.answer];
-  let recognizedTopWord = "";
-  let allMatched = true;
+  let candidates = [];
 
   try {
-    for (let i = 0; i < expectedChars.length; i++) {
-      const candidates = await recognizeChar(canvases[i].getStrokes());
-      const topChar = candidates[0] || "（未記入）";
-      recognizedTopWord += topChar;
-
-      // 上位3候補以内に正解漢字が含まれていれば合格とする（手書きのゆらぎ許容）
-      const top3 = candidates.slice(0, 3);
-      if (!top3.includes(expectedChars[i])) {
-        allMatched = false;
-      }
-    }
+    candidates = await recognizeText(strokes);
   } catch (err) {
     alert("文字認識通信でエラーが発生しました。");
     btnCheck.disabled = false;
     return;
   }
+
+  const recognizedTopWord = candidates[0] || "（認識不可）";
+  const normalizedExpected = normalizeKana(q.answer);
+
+  // 上位5候補の中に正解（送り仮名含む完全一致）が含まれているか判定
+  const top5 = candidates.slice(0, 5).map(c => normalizeKana(c));
+  const isMatched = top5.includes(normalizedExpected);
 
   // 判定結果の表示
   const feedbackArea = document.getElementById('feedback-area');
@@ -264,9 +269,9 @@ document.getElementById('btn-check').addEventListener('click', async () => {
   const mainCard = document.getElementById('main-card');
 
   feedbackArea.classList.remove('hidden');
-  playTone(allMatched);
+  playTone(isMatched);
 
-  if (allMatched) {
+  if (isMatched) {
     score++;
     feedbackMark.textContent = `⭕ 正解！「${q.answer}」`;
     feedbackMark.className = "feedback-mark ok";
@@ -290,7 +295,7 @@ document.getElementById('btn-check').addEventListener('click', async () => {
     sentence: q.sentence,
     answer: q.answer,
     recognized: recognizedTopWord,
-    isCorrect: allMatched
+    isCorrect: isMatched
   });
 });
 
@@ -305,7 +310,7 @@ function sendResultToGAS(record) {
 
 // 書き直すボタン
 document.getElementById('btn-retry').addEventListener('click', () => {
-  canvases.forEach(c => c.clear());
+  drawer.clear();
   document.getElementById('feedback-area').classList.add('hidden');
   document.getElementById('draw-controls').classList.remove('hidden');
   document.getElementById('next-controls').classList.add('hidden');

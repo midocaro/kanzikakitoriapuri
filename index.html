@@ -32,8 +32,13 @@
           <p class="sentence-text" id="sentence-text">問題文がここに表示されます</p>
         </div>
 
-        <!-- 手書きマス目エリア（文字数に応じてJSが動的に生成） -->
-        <div class="canvas-wrapper" id="canvas-wrapper"></div>
+        <!-- 横長フリーハンド手書きエリア（文字数ヒントなし） -->
+        <div class="canvas-wrapper">
+          <div class="wide-canvas-box">
+            <canvas id="handwriting-canvas" width="900" height="260"></canvas>
+          </div>
+          <p class="canvas-guide-text">※ 枠の中に横書きで答えを書いてください</p>
+        </div>
 
         <!-- 判定フィードバック表示 -->
         <div id="feedback-area" class="feedback-area hidden">
