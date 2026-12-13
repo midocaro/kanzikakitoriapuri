@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>漢字書き取りマスター</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="zoom-container">
+    <header class="app-header">
+      <h1>漢字書き取りドリル</h1>
+      <div class="header-controls">
+        <select id="category-select" aria-label="単元選択">
+          <option value="all">すべての問題</option>
+        </select>
+        <span id="progress-badge">読込中...</span>
+      </div>
+    </header>
+
+    <main class="main-card" id="main-card">
+      <!-- ローディング表示 -->
+      <div id="loading-view" class="view">
+        <div class="spinner"></div>
+        <p>スプレッドシートから問題を読み込んでいます...</p>
+      </div>
+
+      <!-- 問題画面 -->
+      <div id="quiz-view" class="view hidden">
+        <div class="question-box">
+          <span class="reading-hint" id="reading-hint">よみ</span>
+          <p class="sentence-text" id="sentence-text">問題文がここに表示されます</p>
+        </div>
+
+        <!-- 手書きマス目エリア（文字数に応じてJSが動的に生成） -->
+        <div class="canvas-wrapper" id="canvas-wrapper"></div>
+
+        <!-- 判定フィードバック表示 -->
+        <div id="feedback-area" class="feedback-area hidden">
+          <div id="feedback-mark" class="feedback-mark"></div>
+          <div id="feedback-detail" class="feedback-detail"></div>
+        </div>
+
+        <!-- 操作ボタン -->
+        <div class="action-buttons" id="draw-controls">
+          <button type="button" id="btn-undo" class="btn btn-sub">1画もどす</button>
+          <button type="button" id="btn-clear" class="btn btn-sub">ぜんぶ消す</button>
+          <button type="button" id="btn-check" class="btn btn-primary">判定する</button>
+        </div>
+
+        <div class="action-buttons hidden" id="next-controls">
+          <button type="button" id="btn-retry" class="btn btn-sub">書き直す</button>
+          <button type="button" id="btn-next" class="btn btn-primary">次の問題へ ▶</button>
+        </div>
+      </div>
+
+      <!-- 完了画面 -->
+      <div id="result-view" class="view hidden">
+        <h2>おつかれさまでした！</h2>
+        <p class="score-text" id="final-score">0 / 0 問 正解</p>
+        <p class="sync-note">※解答履歴はスプレッドシートに記録されました</p>
+        <button type="button" id="btn-restart" class="btn btn-primary">もういちど挑戦する</button>
+      </div>
+    </main>
+  </div>
+
+  <footer class="k-footer">
+    <a href="https://sites.google.com/view/k-system-lab/ホーム" target="_blank" rel="noopener noreferrer">
+      K-System Lab | Educational Tools &amp; System Solutions
+    </a>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
