@@ -1,10 +1,12 @@
 // デプロイ済みGASのウェブアプリURL
 const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycby1pUdTn6Xd_GEHEdKOcCZUV4Bb-FNOq_3zY2v-phQAM1-N68jkwkHsUeK-cHOm52rE/exec";
 const STORAGE_KEY = "kanji_drill_progress_v1";
+const PEN_MODE_KEY = "kanji_drill_pen_only_v1";
 
 let allQuestions = [];
 let currentCategory = "all";
 let drawer = null;
+let penOnlyMode = false;
 
 // 単元ごとの進捗状態マップ: { [category]: { lap: 1, clearedIds: [...], queueIds: [...] } }
 let progressStore = {};
@@ -42,9 +44,70 @@ window.addEventListener('DOMContentLoaded', async () => {
   const canvas = document.getElementById('handwriting-canvas');
   drawer = createDrawingController(canvas);
   loadProgressFromStorage();
+  initPenMode();
+  setupScreenScrollLock();
   setupTitleSecretTap();
   await fetchQuestionsFromGAS();
 });
+
+// ==========================================
+// Apple Pencil専用モード（パームリジェクション）
+// ==========================================
+function initPenMode() {
+  try {
+    penOnlyMode = localStorage.getItem(PEN_MODE_KEY) === 'true';
+  } catch (e) {
+    penOnlyMode = false;
+  }
+  updatePenModeUI();
+
+  document.getElementById('btn-pen-mode').addEventListener('click', () => {
+    setPenOnlyMode(!penOnlyMode);
+  });
+}
+
+function setPenOnlyMode(enabled) {
+  penOnlyMode = enabled;
+  try {
+    localStorage.setItem(PEN_MODE_KEY, String(enabled));
+  } catch (e) {}
+  updatePenModeUI();
+}
+
+function updatePenModeUI() {
+  const btn = document.getElementById('btn-pen-mode');
+  const guide = document.getElementById('canvas-guide-text');
+  btn.classList.toggle('active', penOnlyMode);
+  btn.setAttribute('aria-pressed', String(penOnlyMode));
+  btn.textContent = penOnlyMode
+    ? '🖊️ Apple Pencil専用：ON（手をついてもOK）'
+    : '🖊️ Apple Pencil専用：OFF（指でも書ける）';
+
+  if (guide) {
+    guide.textContent = penOnlyMode
+      ? '※ Apple Pencil専用モード中：画面に手をついたまま書けます（指で書く場合は上のボタンでOFF）'
+      : '※ 枠の中に横書きで答えを書いてください（Apple Pencilを使うと自動で手をついても反応しなくなります）';
+  }
+}
+
+// ==========================================
+// 画面スクロール・スワイプ移動のロック
+// ==========================================
+function setupScreenScrollLock() {
+  // iPad Safari等で書くスペース以外を触った時の画面移動・バウンスを防止
+  document.addEventListener('touchmove', (e) => {
+    // 管理者画面のテーブルスクロールだけは許可
+    if (e.target.closest('.table-container')) return;
+    if (document.body.classList.contains('screen-locked')) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  // ピンチズーム防止（iOS Safari）
+  document.addEventListener('gesturestart', (e) => {
+    e.preventDefault();
+  }, { passive: false });
+}
 
 // GASから問題データを取得
 async function fetchQuestionsFromGAS() {
@@ -53,7 +116,6 @@ async function fetchQuestionsFromGAS() {
     const res = await fetch(GAS_WEB_APP_URL);
     const data = await res.json();
     if (data.status === 'success' && data.questions.length > 0) {
-      // IDを文字列化して統一
       allQuestions = data.questions.map((q, idx) => ({
         ...q,
         id: String(q.id || (idx + 1))
@@ -78,11 +140,16 @@ function showView(viewId) {
     document.getElementById(id).classList.toggle('hidden', id !== viewId);
   });
 
-  // 問題画面のときだけヘッダー右上に「ホームへ」を表示、単元選択はホーム画面のみ有効
   const isHome = (viewId === 'home-view');
   const isQuiz = (viewId === 'quiz-view');
   document.getElementById('btn-home').classList.toggle('hidden', !isQuiz);
   document.getElementById('category-select').classList.toggle('hidden', !isHome);
+
+  // 問題画面中は画面全体のスクロールを完全ロック
+  document.body.classList.toggle('screen-locked', isQuiz);
+  if (isQuiz) {
+    window.scrollTo(0, 0);
+  }
 }
 
 // 単元セレクトボックス生成
@@ -143,18 +210,15 @@ function syncCategoryProgress(category) {
     };
   } else {
     const state = progressStore[category];
-    // 削除されたIDを除外
     state.clearedIds = state.clearedIds.filter(id => validIds.includes(id));
     state.queueIds = state.queueIds.filter(id => validIds.includes(id));
 
-    // 新しくシートに追加されたIDがあれば未クリアキューの末尾へ追加
     validIds.forEach(id => {
       if (!state.clearedIds.includes(id) && !state.queueIds.includes(id)) {
         state.queueIds.push(id);
       }
     });
 
-    // 万が一全問クリア済み状態で止まっていた場合
     if (state.queueIds.length === 0 && validIds.length > 0 && state.clearedIds.length < validIds.length) {
       state.queueIds = validIds.filter(id => !state.clearedIds.includes(id));
     }
@@ -188,7 +252,6 @@ document.getElementById('btn-start').addEventListener('click', () => {
     return;
   }
 
-  // すでにこの周回を全問クリアしていた場合は次の周回を開始
   if (state.queueIds.length === 0) {
     startNewLap(currentCategory);
   }
@@ -259,7 +322,9 @@ function renderCurrentQuestion() {
   document.getElementById('btn-check').disabled = false;
 }
 
-// 横長Canvasの描画コントローラ
+// ==========================================
+// 横長Canvasの描画コントローラ（パームリジェクション対応）
+// ==========================================
 function createDrawingController(canvas) {
   const ctx = canvas.getContext('2d');
   ctx.lineWidth = 7;
@@ -267,7 +332,7 @@ function createDrawingController(canvas) {
   ctx.lineJoin = 'round';
   ctx.strokeStyle = '#0f172a';
 
-  let isDrawing = false;
+  let activePointerId = null;
   let strokes = [];
   let currentX = [];
   let currentY = [];
@@ -282,10 +347,43 @@ function createDrawingController(canvas) {
     };
   }
 
+  // 入力が有効なペン／指かどうかを判定
+  function isAllowedPointer(e) {
+    // Apple Pencil等のスタイラスは常に許可＆自動でApple Pencil専用モードをONにする
+    if (e.pointerType === 'pen') {
+      if (!penOnlyMode) {
+        setPenOnlyMode(true);
+      }
+      return true;
+    }
+    // PCのマウス操作は常に許可
+    if (e.pointerType === 'mouse') {
+      return true;
+    }
+    // タッチ（指・手のひら）の場合
+    if (e.pointerType === 'touch') {
+      // Apple Pencil専用モードがONならタッチはすべて無視（パームリジェクション）
+      if (penOnlyMode) return false;
+      // 2本目以降の同時タッチや、手のひらのように接触面積が大きいタッチを無視
+      if (!e.isPrimary) return false;
+      if ((e.width && e.width > 22) || (e.height && e.height > 22)) return false;
+      return true;
+    }
+    return false;
+  }
+
   canvas.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    canvas.setPointerCapture(e.pointerId);
-    isDrawing = true;
+    if (!isAllowedPointer(e)) return;
+
+    // すでに別のペンが描画中の場合は無視（マルチタッチ混入防止）
+    if (activePointerId !== null) return;
+
+    activePointerId = e.pointerId;
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch (err) {}
+
     const pos = getPos(e);
     currentX = [pos.x];
     currentY = [pos.y];
@@ -294,8 +392,9 @@ function createDrawingController(canvas) {
   });
 
   canvas.addEventListener('pointermove', (e) => {
-    if (!isDrawing) return;
     e.preventDefault();
+    if (activePointerId === null || e.pointerId !== activePointerId) return;
+
     const pos = getPos(e);
     currentX.push(pos.x);
     currentY.push(pos.y);
@@ -303,12 +402,14 @@ function createDrawingController(canvas) {
     ctx.stroke();
   });
 
-  function endStroke() {
-    if (!isDrawing) return;
-    isDrawing = false;
+  function endStroke(e) {
+    if (activePointerId === null || e.pointerId !== activePointerId) return;
+    activePointerId = null;
     if (currentX.length > 0) {
       strokes.push([currentX, currentY]);
     }
+    currentX = [];
+    currentY = [];
   }
 
   canvas.addEventListener('pointerup', endStroke);
@@ -328,8 +429,16 @@ function createDrawingController(canvas) {
 
   return {
     getStrokes: () => strokes,
-    undo: () => { strokes.pop(); redraw(); },
-    clear: () => { strokes = []; ctx.clearRect(0, 0, canvas.width, canvas.height); }
+    undo: () => {
+      activePointerId = null;
+      strokes.pop();
+      redraw();
+    },
+    clear: () => {
+      activePointerId = null;
+      strokes = [];
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
   };
 }
 
@@ -361,19 +470,17 @@ async function recognizeText(strokes) {
   return [];
 }
 
-function normalizeKana(str) {
+// 字形が完全に同一な「り/リ」「へ/ヘ」のみ正規化（誤正解を防ぐため厳密化）
+function normalizeStrictKana(str) {
   return str
     .replace(/リ/g, 'り')
     .replace(/ヘ/g, 'へ')
     .replace(/ベ/g, 'べ')
     .replace(/ペ/g, 'ぺ')
-    .replace(/ニ/g, 'に')
-    .replace(/カ/g, 'か')
-    .replace(/ト/g, 'と')
     .trim();
 }
 
-// 判定ボタン処理（出題方針反映）
+// 判定ボタン処理（厳密正誤判定＋先に進むのみ）
 document.getElementById('btn-check').addEventListener('click', async () => {
   const strokes = drawer.getStrokes();
   if (strokes.length === 0) {
@@ -399,9 +506,11 @@ document.getElementById('btn-check').addEventListener('click', async () => {
   }
 
   const recognizedTopWord = candidates[0] || "（認識不可）";
-  const normalizedExpected = normalizeKana(q.answer);
-  const top5 = candidates.slice(0, 5).map(c => normalizeKana(c));
-  const isMatched = top5.includes(normalizedExpected);
+  const normalizedExpected = normalizeStrictKana(q.answer);
+  const normalizedTop1 = normalizeStrictKana(recognizedTopWord);
+
+  // 第1候補（最有力認識結果）での厳密一致で判定（第2〜5候補の甘い一致による誤正解を防止）
+  const isMatched = (normalizedTop1 === normalizedExpected);
 
   const feedbackArea = document.getElementById('feedback-area');
   const feedbackMark = document.getElementById('feedback-mark');
@@ -427,9 +536,9 @@ document.getElementById('btn-check').addEventListener('click', async () => {
     const insertIndex = Math.min(5, state.queueIds.length);
     state.queueIds.splice(insertIndex, 0, q.id);
 
-    feedbackMark.textContent = `❌ おしい！正解は「${q.answer}」`;
+    feedbackMark.textContent = `❌ 不正解… 正解は「${q.answer}」`;
     feedbackMark.className = "feedback-mark ng";
-    feedbackDetail.textContent = `認識結果：${recognizedTopWord}（5問先に再出題されます）`;
+    feedbackDetail.textContent = `あなたの書いた字の認識結果：${recognizedTopWord}（5問先に再出題されます）`;
     mainCard.classList.remove('shake');
     void mainCard.offsetWidth;
     mainCard.classList.add('shake');
@@ -443,6 +552,7 @@ document.getElementById('btn-check').addEventListener('click', async () => {
   const remaining = total - cleared;
   document.getElementById('quiz-progress-badge').textContent = `クリア：${cleared} / ${total}問（残り ${remaining}問）`;
 
+  // 「書き直す」は出さず、「次の問題へ」のみ表示
   document.getElementById('draw-controls').classList.add('hidden');
   document.getElementById('next-controls').classList.remove('hidden');
 
@@ -463,15 +573,6 @@ function sendResultToGAS(record) {
     body: JSON.stringify(record)
   }).catch(err => console.error('履歴保存エラー:', err));
 }
-
-// 書き直すボタン（その場で練習し直す）
-document.getElementById('btn-retry').addEventListener('click', () => {
-  drawer.clear();
-  document.getElementById('feedback-area').classList.add('hidden');
-  document.getElementById('draw-controls').classList.remove('hidden');
-  document.getElementById('next-controls').classList.add('hidden');
-  document.getElementById('btn-check').disabled = false;
-});
 
 // 次の問題へ
 document.getElementById('btn-next').addEventListener('click', () => {

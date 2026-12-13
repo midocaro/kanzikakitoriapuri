@@ -51,8 +51,13 @@
       <!-- 問題画面 -->
       <div id="quiz-view" class="view hidden">
         <div class="quiz-status-bar">
-          <span id="quiz-lap-badge" class="badge">1周目</span>
-          <span id="quiz-progress-badge" class="badge">クリア：0 / 0問（残り 0問）</span>
+          <div class="status-left">
+            <span id="quiz-lap-badge" class="badge">1周目</span>
+            <span id="quiz-progress-badge" class="badge">クリア：0 / 0問（残り 0問）</span>
+          </div>
+          <button type="button" id="btn-pen-mode" class="btn-pen-toggle" aria-pressed="false">
+            🖊️ Apple Pencil専用：OFF
+          </button>
         </div>
 
         <div class="question-box">
@@ -65,7 +70,7 @@
           <div class="wide-canvas-box">
             <canvas id="handwriting-canvas" width="900" height="260"></canvas>
           </div>
-          <p class="canvas-guide-text">※ 枠の中に横書きで答えを書いてください</p>
+          <p class="canvas-guide-text" id="canvas-guide-text">※ 枠の中に横書きで答えを書いてください（ペンで書くと自動で手をついても反応しなくなります）</p>
         </div>
 
         <!-- 判定フィードバック表示 -->
@@ -81,9 +86,9 @@
           <button type="button" id="btn-check" class="btn btn-primary">判定する</button>
         </div>
 
+        <!-- 判定後ボタン（先に進むのみ） -->
         <div class="action-buttons hidden" id="next-controls">
-          <button type="button" id="btn-retry" class="btn btn-sub">書き直す</button>
-          <button type="button" id="btn-next" class="btn btn-primary">次の問題へ ▶</button>
+          <button type="button" id="btn-next" class="btn btn-primary btn-next-wide">次の問題へ ▶</button>
         </div>
       </div>
 

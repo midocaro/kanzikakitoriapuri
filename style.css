@@ -15,20 +15,37 @@
   margin: 0;
   padding: 0;
   -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
-body {
+html, body {
   font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
   background-color: var(--bg);
   color: var(--text);
   min-height: 100vh;
+  overscroll-behavior: none;
+}
+
+body {
   padding-bottom: 52px;
+}
+
+/* 問題画面表示中は画面全体のスクロール・バウンスを完全ロック */
+body.screen-locked {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  touch-action: none;
 }
 
 #zoom-container {
   max-width: 1040px;
   margin: 0 auto;
-  padding: 16px 20px;
+  padding: 12px 20px;
 }
 
 .app-header {
@@ -37,13 +54,12 @@ body {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .app-header h1 {
   font-size: 1.35rem;
   color: var(--primary-dark);
-  user-select: none;
   cursor: pointer;
 }
 
@@ -66,7 +82,7 @@ select {
 .main-card {
   background: var(--card);
   border-radius: 16px;
-  padding: 24px;
+  padding: 20px 24px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
   text-align: center;
   transition: transform 0.2s;
@@ -130,7 +146,14 @@ select {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.status-left {
+  display: flex;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
@@ -145,13 +168,32 @@ select {
   border-radius: 999px;
 }
 
+/* Apple Pencil専用モード切替ボタン */
+.btn-pen-toggle {
+  font-size: 0.85rem;
+  font-weight: bold;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.btn-pen-toggle.active {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #15803d;
+}
+
 /* 問題文エリア */
 .question-box {
   background: #f8fafc;
   border: 2px solid #e2e8f0;
   border-radius: 12px;
-  padding: 14px 16px;
-  margin-bottom: 18px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
 }
 
 .reading-hint {
@@ -162,12 +204,12 @@ select {
   font-size: 0.9rem;
   padding: 2px 12px;
   border-radius: 999px;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .sentence-text {
-  font-size: 1.7rem;
-  line-height: 1.5;
+  font-size: 1.65rem;
+  line-height: 1.45;
   letter-spacing: 0.06em;
 }
 
@@ -180,7 +222,7 @@ select {
 /* 横長手書きキャンバス（文字数ヒントなし） */
 .canvas-wrapper {
   width: 100%;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .wide-canvas-box {
@@ -206,21 +248,21 @@ select {
 }
 
 .canvas-guide-text {
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   color: var(--muted);
   margin-top: 6px;
 }
 
 /* フィードバック */
 .feedback-area {
-  margin-bottom: 16px;
-  padding: 12px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
   border-radius: 10px;
   background: #f8fafc;
 }
 
 .feedback-mark {
-  font-size: 1.5rem;
+  font-size: 1.45rem;
   font-weight: bold;
   margin-bottom: 4px;
 }
@@ -229,7 +271,7 @@ select {
 .feedback-mark.ng { color: var(--wrong); }
 
 .feedback-detail {
-  font-size: 1rem;
+  font-size: 0.95rem;
   color: #475569;
 }
 
@@ -263,6 +305,10 @@ select {
 .btn-primary {
   background: var(--primary);
   color: #fff;
+}
+
+.btn-next-wide {
+  min-width: 240px;
 }
 
 .btn-sub {
@@ -317,6 +363,7 @@ select {
 .table-container {
   max-height: 420px;
   overflow: auto;
+  touch-action: pan-y pan-x;
   border: 1px solid var(--border);
   border-radius: 10px;
 }
