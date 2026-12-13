@@ -4,6 +4,7 @@
   --bg: #f1f5f9;
   --card: #ffffff;
   --text: #1e293b;
+  --muted: #64748b;
   --border: #cbd5e1;
   --correct: #16a34a;
   --wrong: #dc2626;
@@ -21,7 +22,7 @@ body {
   background-color: var(--bg);
   color: var(--text);
   min-height: 100vh;
-  padding-bottom: 48px;
+  padding-bottom: 52px;
 }
 
 #zoom-container {
@@ -42,6 +43,8 @@ body {
 .app-header h1 {
   font-size: 1.35rem;
   color: var(--primary-dark);
+  user-select: none;
+  cursor: pointer;
 }
 
 .header-controls {
@@ -50,26 +53,96 @@ body {
   gap: 10px;
 }
 
-select, #progress-badge {
+select {
   font-size: 0.95rem;
-  padding: 6px 12px;
+  padding: 7px 12px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: #fff;
   font-weight: bold;
+  color: var(--text);
 }
 
 .main-card {
   background: var(--card);
   border-radius: 16px;
-  padding: 20px 24px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  padding: 24px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
   text-align: center;
   transition: transform 0.2s;
 }
 
 .hidden {
   display: none !important;
+}
+
+/* ホーム画面 */
+.home-title {
+  font-size: 1.7rem;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+
+.home-desc {
+  font-size: 0.95rem;
+  color: var(--muted);
+  margin-bottom: 24px;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-bottom: 28px;
+}
+
+.stat-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stat-label {
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-weight: bold;
+}
+
+.stat-value {
+  font-size: 1.55rem;
+  font-weight: bold;
+  color: var(--text);
+}
+
+.btn-large {
+  width: 100%;
+  max-width: 480px;
+  padding: 16px 24px;
+  font-size: 1.2rem;
+}
+
+/* クイズ画面ステータスバー */
+.quiz-status-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.badge {
+  background: #eff6ff;
+  color: var(--primary-dark);
+  border: 1px solid #bfdbfe;
+  font-size: 0.9rem;
+  font-weight: bold;
+  padding: 4px 12px;
+  border-radius: 999px;
 }
 
 /* 問題文エリア */
@@ -118,7 +191,6 @@ select, #progress-badge {
   border: 3px solid #334155;
   border-radius: 12px;
   background-color: #fff;
-  /* 中心の薄い横ガイドラインのみ（文字数ヒントは出さない） */
   background-image:
     linear-gradient(to bottom, transparent 49.5%, #e2e8f0 49.5%, #e2e8f0 50.5%, transparent 50.5%);
   overflow: hidden;
@@ -135,7 +207,7 @@ select, #progress-badge {
 
 .canvas-guide-text {
   font-size: 0.85rem;
-  color: #64748b;
+  color: var(--muted);
   margin-top: 6px;
 }
 
@@ -172,7 +244,7 @@ select, #progress-badge {
 .btn {
   font-size: 1.05rem;
   font-weight: bold;
-  padding: 12px 26px;
+  padding: 12px 24px;
   border: none;
   border-radius: 10px;
   cursor: pointer;
@@ -196,6 +268,101 @@ select, #progress-badge {
 .btn-sub {
   background: #e2e8f0;
   color: #334155;
+}
+
+.btn-nav {
+  background: #fff;
+  color: var(--primary-dark);
+  border: 1px solid var(--border);
+  padding: 7px 14px;
+  font-size: 0.95rem;
+}
+
+.btn-danger {
+  background: #fee2e2;
+  color: var(--wrong);
+}
+
+/* 管理者画面（SSデータ確認） */
+.admin-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.admin-header h2 {
+  font-size: 1.3rem;
+}
+
+.admin-subtext {
+  font-size: 0.9rem;
+  color: var(--muted);
+  text-align: left;
+  margin-bottom: 14px;
+}
+
+.admin-actions {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.admin-actions .btn {
+  font-size: 0.9rem;
+  padding: 8px 16px;
+}
+
+.table-container {
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.ss-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  text-align: left;
+}
+
+.ss-table th, .ss-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+.ss-table th {
+  background: #f8fafc;
+  position: sticky;
+  top: 0;
+  font-weight: bold;
+  color: #334155;
+}
+
+.status-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: bold;
+}
+
+.status-pill.done {
+  background: #dcfce7;
+  color: var(--correct);
+}
+
+.status-pill.todo {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.celebration-icon {
+  font-size: 3rem;
+  margin-bottom: 8px;
 }
 
 /* アニメーション */
@@ -223,17 +390,10 @@ select, #progress-badge {
   to { transform: rotate(360deg); }
 }
 
-.score-text {
-  font-size: 2rem;
-  font-weight: bold;
-  color: var(--primary);
-  margin: 16px 0 8px;
-}
-
 .sync-note {
-  font-size: 0.85rem;
-  color: #64748b;
-  margin-bottom: 20px;
+  font-size: 0.95rem;
+  color: var(--muted);
+  margin: 12px 0 24px;
 }
 
 /* 固定フッター */
@@ -258,6 +418,16 @@ select, #progress-badge {
 @media (max-width: 600px) {
   .main-card {
     padding: 16px 12px;
+  }
+  .stats-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .stat-card {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
   }
   .sentence-text {
     font-size: 1.35rem;

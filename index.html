@@ -3,18 +3,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>漢字書き取りマスター</title>
+  <title>漢字書き取りドリル</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div id="zoom-container">
     <header class="app-header">
-      <h1>漢字書き取りドリル</h1>
+      <h1 id="app-title" title="5回タップでデータ確認">漢字書き取りドリル</h1>
       <div class="header-controls">
         <select id="category-select" aria-label="単元選択">
           <option value="all">すべての問題</option>
         </select>
-        <span id="progress-badge">読込中...</span>
+        <button type="button" id="btn-home" class="btn btn-nav hidden">ホームへ</button>
       </div>
     </header>
 
@@ -25,8 +25,36 @@
         <p>スプレッドシートから問題を読み込んでいます...</p>
       </div>
 
+      <!-- ホーム画面 -->
+      <div id="home-view" class="view hidden">
+        <h2 class="home-title">クイズトレーニング</h2>
+        <p class="home-desc">間違えた問題は5問先に再出題。全問クリアで次の周回へ進みます。</p>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">現在の周回</span>
+            <span class="stat-value" id="stat-lap">1周目</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">今周クリア</span>
+            <span class="stat-value" id="stat-cleared">0 / 0問</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">残り出題</span>
+            <span class="stat-value" id="stat-remaining">0問</span>
+          </div>
+        </div>
+
+        <button type="button" id="btn-start" class="btn btn-primary btn-large">問題を解く</button>
+      </div>
+
       <!-- 問題画面 -->
       <div id="quiz-view" class="view hidden">
+        <div class="quiz-status-bar">
+          <span id="quiz-lap-badge" class="badge">1周目</span>
+          <span id="quiz-progress-badge" class="badge">クリア：0 / 0問（残り 0問）</span>
+        </div>
+
         <div class="question-box">
           <span class="reading-hint" id="reading-hint">よみ</span>
           <p class="sentence-text" id="sentence-text">問題文がここに表示されます</p>
@@ -59,12 +87,45 @@
         </div>
       </div>
 
-      <!-- 完了画面 -->
-      <div id="result-view" class="view hidden">
-        <h2>おつかれさまでした！</h2>
-        <p class="score-text" id="final-score">0 / 0 問 正解</p>
-        <p class="sync-note">※解答履歴はスプレッドシートに記録されました</p>
-        <button type="button" id="btn-restart" class="btn btn-primary">もういちど挑戦する</button>
+      <!-- 1周クリア画面 -->
+      <div id="lap-clear-view" class="view hidden">
+        <div class="celebration-icon">🎉</div>
+        <h2 id="lap-clear-title">1周目 全問クリア！</h2>
+        <p class="sync-note">すべての問題に正解しました。次の周回へ進めます。</p>
+        <div class="action-buttons">
+          <button type="button" id="btn-next-lap" class="btn btn-primary">次の周回へ進む ▶</button>
+          <button type="button" id="btn-clear-home" class="btn btn-sub">ホームへ戻る</button>
+        </div>
+      </div>
+
+      <!-- 管理者用：SSシートデータ確認画面（タイトル5タップで表示） -->
+      <div id="admin-view" class="view hidden">
+        <div class="admin-header">
+          <h2>スプレッドシートデータ確認</h2>
+          <button type="button" id="btn-admin-back" class="btn btn-sub">戻る</button>
+        </div>
+        <p class="admin-subtext">現在読み込まれているシートの問題一覧と今周のクリア状況です。</p>
+
+        <div class="admin-actions">
+          <button type="button" id="btn-reload-ss" class="btn btn-primary">SSデータを再読込</button>
+          <button type="button" id="btn-reset-progress" class="btn btn-danger">進捗を1周目にリセット</button>
+        </div>
+
+        <div class="table-container">
+          <table class="ss-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>問題文</th>
+                <th>読み</th>
+                <th>正解</th>
+                <th>単元</th>
+                <th>今周状態</th>
+              </tr>
+            </thead>
+            <tbody id="ss-table-body"></tbody>
+          </table>
+        </div>
       </div>
     </main>
   </div>

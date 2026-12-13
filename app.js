@@ -1,11 +1,13 @@
 // デプロイ済みGASのウェブアプリURL
 const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycby1pUdTn6Xd_GEHEdKOcCZUV4Bb-FNOq_3zY2v-phQAM1-N68jkwkHsUeK-cHOm52rE/exec";
+const STORAGE_KEY = "kanji_drill_progress_v1";
 
 let allQuestions = [];
-let currentList = [];
-let currentIndex = 0;
-let score = 0;
+let currentCategory = "all";
 let drawer = null;
+
+// 単元ごとの進捗状態マップ: { [category]: { lap: 1, clearedIds: [...], queueIds: [...] } }
+let progressStore = {};
 
 // Web Audio API 効果音
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -18,7 +20,6 @@ function playTone(isCorrect) {
 
   const now = audioCtx.currentTime;
   if (isCorrect) {
-    // ピンポン♪
     osc.type = 'sine';
     osc.frequency.setValueAtTime(659.25, now); // E5
     osc.frequency.setValueAtTime(880, now + 0.12); // A5
@@ -27,7 +28,6 @@ function playTone(isCorrect) {
     osc.start(now);
     osc.stop(now + 0.45);
   } else {
-    // ブブー
     osc.type = 'sawtooth';
     osc.frequency.setValueAtTime(140, now);
     gain.gain.setValueAtTime(0.15, now);
@@ -37,18 +37,31 @@ function playTone(isCorrect) {
   }
 }
 
-// 初期化：GASから問題データを一括取得
+// 初期化
 window.addEventListener('DOMContentLoaded', async () => {
   const canvas = document.getElementById('handwriting-canvas');
   drawer = createDrawingController(canvas);
+  loadProgressFromStorage();
+  setupTitleSecretTap();
+  await fetchQuestionsFromGAS();
+});
 
+// GASから問題データを取得
+async function fetchQuestionsFromGAS() {
+  showView('loading-view');
   try {
     const res = await fetch(GAS_WEB_APP_URL);
     const data = await res.json();
     if (data.status === 'success' && data.questions.length > 0) {
-      allQuestions = data.questions;
+      // IDを文字列化して統一
+      allQuestions = data.questions.map((q, idx) => ({
+        ...q,
+        id: String(q.id || (idx + 1))
+      }));
       setupCategories();
-      startQuiz('all');
+      syncCategoryProgress(currentCategory);
+      updateHomeView();
+      showView('home-view');
     } else {
       alert('スプレッドシートに問題データが見つかりませんでした。');
     }
@@ -56,11 +69,26 @@ window.addEventListener('DOMContentLoaded', async () => {
     console.error(err);
     alert('GASとの通信に失敗しました。URLとデプロイ設定（全員にアクセス許可）を確認してください。');
   }
-});
+}
 
-// 単元セレクトボックスの生成
+// 画面切り替え管理
+function showView(viewId) {
+  const views = ['loading-view', 'home-view', 'quiz-view', 'lap-clear-view', 'admin-view'];
+  views.forEach(id => {
+    document.getElementById(id).classList.toggle('hidden', id !== viewId);
+  });
+
+  // 問題画面のときだけヘッダー右上に「ホームへ」を表示、単元選択はホーム画面のみ有効
+  const isHome = (viewId === 'home-view');
+  const isQuiz = (viewId === 'quiz-view');
+  document.getElementById('btn-home').classList.toggle('hidden', !isQuiz);
+  document.getElementById('category-select').classList.toggle('hidden', !isHome);
+}
+
+// 単元セレクトボックス生成
 function setupCategories() {
   const select = document.getElementById('category-select');
+  select.innerHTML = '<option value="all">すべての問題</option>';
   const categories = [...new Set(allQuestions.map(q => q.category))];
   categories.forEach(cat => {
     const opt = document.createElement('option');
@@ -68,26 +96,124 @@ function setupCategories() {
     opt.textContent = cat;
     select.appendChild(opt);
   });
-  select.addEventListener('change', (e) => startQuiz(e.target.value));
+  select.value = currentCategory;
 }
 
-// クイズ開始
-function startQuiz(category) {
-  currentList = category === 'all'
-    ? [...allQuestions]
+document.getElementById('category-select').addEventListener('change', (e) => {
+  currentCategory = e.target.value;
+  syncCategoryProgress(currentCategory);
+  updateHomeView();
+});
+
+// 対象単元の問題リスト取得
+function getCategoryQuestions(category) {
+  return category === 'all'
+    ? allQuestions
     : allQuestions.filter(q => q.category === category);
-
-  currentIndex = 0;
-  score = 0;
-
-  document.getElementById('loading-view').classList.add('hidden');
-  document.getElementById('result-view').classList.add('hidden');
-  document.getElementById('quiz-view').classList.remove('hidden');
-
-  renderQuestion();
 }
 
-// 問題文の対象箇所を強調表示（<b>タグがない場合は読みと一致する部分を自動強調）
+// ローカルストレージ読み書き
+function loadProgressFromStorage() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) progressStore = JSON.parse(raw);
+  } catch (e) {
+    progressStore = {};
+  }
+}
+
+function saveProgressToStorage() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(progressStore));
+  } catch (e) {
+    console.error('保存エラー:', e);
+  }
+}
+
+// スプレッドシートの問題追加・削除に合わせてキューを最新化
+function syncCategoryProgress(category) {
+  const qs = getCategoryQuestions(category);
+  const validIds = qs.map(q => q.id);
+
+  if (!progressStore[category]) {
+    progressStore[category] = {
+      lap: 1,
+      clearedIds: [],
+      queueIds: [...validIds]
+    };
+  } else {
+    const state = progressStore[category];
+    // 削除されたIDを除外
+    state.clearedIds = state.clearedIds.filter(id => validIds.includes(id));
+    state.queueIds = state.queueIds.filter(id => validIds.includes(id));
+
+    // 新しくシートに追加されたIDがあれば未クリアキューの末尾へ追加
+    validIds.forEach(id => {
+      if (!state.clearedIds.includes(id) && !state.queueIds.includes(id)) {
+        state.queueIds.push(id);
+      }
+    });
+
+    // 万が一全問クリア済み状態で止まっていた場合
+    if (state.queueIds.length === 0 && validIds.length > 0 && state.clearedIds.length < validIds.length) {
+      state.queueIds = validIds.filter(id => !state.clearedIds.includes(id));
+    }
+  }
+  saveProgressToStorage();
+}
+
+// ホーム画面の表示更新
+function updateHomeView() {
+  syncCategoryProgress(currentCategory);
+  const qs = getCategoryQuestions(currentCategory);
+  const state = progressStore[currentCategory];
+
+  const total = qs.length;
+  const cleared = state.clearedIds.length;
+  const remaining = Math.max(0, total - cleared);
+
+  document.getElementById('stat-lap').textContent = `${state.lap}周目`;
+  document.getElementById('stat-cleared').textContent = `${cleared} / ${total}問`;
+  document.getElementById('stat-remaining').textContent = `${remaining}問`;
+}
+
+// 「問題を解く」ボタン
+document.getElementById('btn-start').addEventListener('click', () => {
+  syncCategoryProgress(currentCategory);
+  const state = progressStore[currentCategory];
+  const qs = getCategoryQuestions(currentCategory);
+
+  if (qs.length === 0) {
+    alert('この単元には問題がありません。');
+    return;
+  }
+
+  // すでにこの周回を全問クリアしていた場合は次の周回を開始
+  if (state.queueIds.length === 0) {
+    startNewLap(currentCategory);
+  }
+
+  showView('quiz-view');
+  renderCurrentQuestion();
+});
+
+// 「ホームへ」ボタン
+document.getElementById('btn-home').addEventListener('click', () => {
+  updateHomeView();
+  showView('home-view');
+});
+
+// 新しい周回を開始
+function startNewLap(category) {
+  const qs = getCategoryQuestions(category);
+  const state = progressStore[category];
+  state.lap += 1;
+  state.clearedIds = [];
+  state.queueIds = qs.map(q => q.id);
+  saveProgressToStorage();
+}
+
+// 問題文の対象箇所を強調表示
 function formatSentence(sentence, reading) {
   if (sentence.includes('<b>')) return sentence;
   if (reading && sentence.includes(reading)) {
@@ -96,14 +222,36 @@ function formatSentence(sentence, reading) {
   return sentence;
 }
 
-// 問題表示
-function renderQuestion() {
-  const q = currentList[currentIndex];
-  document.getElementById('progress-badge').textContent = `${currentIndex + 1} / ${currentList.length}`;
+// 現在の問題（キューの先頭）を描画
+function renderCurrentQuestion() {
+  const state = progressStore[currentCategory];
+  const qs = getCategoryQuestions(currentCategory);
+
+  if (state.queueIds.length === 0) {
+    document.getElementById('lap-clear-title').textContent = `${state.lap}周目 全問クリア！`;
+    showView('lap-clear-view');
+    return;
+  }
+
+  const currentId = state.queueIds[0];
+  const q = qs.find(item => item.id === currentId);
+  if (!q) {
+    state.queueIds.shift();
+    saveProgressToStorage();
+    renderCurrentQuestion();
+    return;
+  }
+
+  const total = qs.length;
+  const cleared = state.clearedIds.length;
+  const remaining = total - cleared;
+
+  document.getElementById('quiz-lap-badge').textContent = `${state.lap}周目`;
+  document.getElementById('quiz-progress-badge').textContent = `クリア：${cleared} / ${total}問（残り ${remaining}問）`;
   document.getElementById('reading-hint').textContent = `よみ：${q.reading}`;
   document.getElementById('sentence-text').innerHTML = formatSentence(q.sentence, q.reading);
 
-  // UI・キャンバスリセット
+  // キャンバス・UIリセット
   drawer.clear();
   document.getElementById('feedback-area').classList.add('hidden');
   document.getElementById('draw-controls').classList.remove('hidden');
@@ -111,7 +259,7 @@ function renderQuestion() {
   document.getElementById('btn-check').disabled = false;
 }
 
-// 横長Canvasの描画＆ストローク座標記録コントローラ
+// 横長Canvasの描画コントローラ
 function createDrawingController(canvas) {
   const ctx = canvas.getContext('2d');
   ctx.lineWidth = 7;
@@ -120,7 +268,7 @@ function createDrawingController(canvas) {
   ctx.strokeStyle = '#0f172a';
 
   let isDrawing = false;
-  let strokes = []; // [[[x1,x2..], [y1,y2..]], ...]
+  let strokes = [];
   let currentX = [];
   let currentY = [];
 
@@ -185,17 +333,10 @@ function createDrawingController(canvas) {
   };
 }
 
-// 1画もどす
-document.getElementById('btn-undo').addEventListener('click', () => {
-  drawer.undo();
-});
+document.getElementById('btn-undo').addEventListener('click', () => drawer.undo());
+document.getElementById('btn-clear').addEventListener('click', () => drawer.clear());
 
-// ぜんぶ消す
-document.getElementById('btn-clear').addEventListener('click', () => {
-  drawer.clear();
-});
-
-// 横長キャンバス全体のストロークをGoogle手書き認識APIに送信して単語候補を取得
+// Google手書き認識API呼び出し
 async function recognizeText(strokes) {
   if (strokes.length === 0) return [];
   const url = "https://inputtools.google.com/request?ime=handwriting&app=mobilesearch&cs=1&oe=UTF-8";
@@ -215,12 +356,11 @@ async function recognizeText(strokes) {
   });
   const data = await res.json();
   if (data[0] === "SUCCESS") {
-    return data[1][0][1]; // 認識候補の配列（例: ["起きる", "おきる", "起きろ"...]）
+    return data[1][0][1];
   }
   return [];
 }
 
-// 字形が酷似しているひらがな・カタカナのゆらぎを正規化
 function normalizeKana(str) {
   return str
     .replace(/リ/g, 'り')
@@ -233,7 +373,7 @@ function normalizeKana(str) {
     .trim();
 }
 
-// 判定ボタン処理
+// 判定ボタン処理（出題方針反映）
 document.getElementById('btn-check').addEventListener('click', async () => {
   const strokes = drawer.getStrokes();
   if (strokes.length === 0) {
@@ -244,9 +384,12 @@ document.getElementById('btn-check').addEventListener('click', async () => {
   const btnCheck = document.getElementById('btn-check');
   btnCheck.disabled = true;
 
-  const q = currentList[currentIndex];
-  let candidates = [];
+  const state = progressStore[currentCategory];
+  const qs = getCategoryQuestions(currentCategory);
+  const currentId = state.queueIds[0];
+  const q = qs.find(item => item.id === currentId);
 
+  let candidates = [];
   try {
     candidates = await recognizeText(strokes);
   } catch (err) {
@@ -257,12 +400,9 @@ document.getElementById('btn-check').addEventListener('click', async () => {
 
   const recognizedTopWord = candidates[0] || "（認識不可）";
   const normalizedExpected = normalizeKana(q.answer);
-
-  // 上位5候補の中に正解（送り仮名含む完全一致）が含まれているか判定
   const top5 = candidates.slice(0, 5).map(c => normalizeKana(c));
   const isMatched = top5.includes(normalizedExpected);
 
-  // 判定結果の表示
   const feedbackArea = document.getElementById('feedback-area');
   const feedbackMark = document.getElementById('feedback-mark');
   const feedbackDetail = document.getElementById('feedback-detail');
@@ -271,25 +411,42 @@ document.getElementById('btn-check').addEventListener('click', async () => {
   feedbackArea.classList.remove('hidden');
   playTone(isMatched);
 
+  // 先頭から取り出す
+  state.queueIds.shift();
+
   if (isMatched) {
-    score++;
+    // 解けた問題は1周全部クリアするまで出題しない
+    if (!state.clearedIds.includes(q.id)) {
+      state.clearedIds.push(q.id);
+    }
     feedbackMark.textContent = `⭕ 正解！「${q.answer}」`;
     feedbackMark.className = "feedback-mark ok";
     feedbackDetail.textContent = `認識された文字：${recognizedTopWord}`;
   } else {
+    // 間違えた問題は5問先に再出題し、同じように扱う（残り問題数が5未満なら末尾へ挿入）
+    const insertIndex = Math.min(5, state.queueIds.length);
+    state.queueIds.splice(insertIndex, 0, q.id);
+
     feedbackMark.textContent = `❌ おしい！正解は「${q.answer}」`;
     feedbackMark.className = "feedback-mark ng";
-    feedbackDetail.textContent = `あなたの書いた字の認識結果：${recognizedTopWord}`;
+    feedbackDetail.textContent = `認識結果：${recognizedTopWord}（5問先に再出題されます）`;
     mainCard.classList.remove('shake');
-    void mainCard.offsetWidth; // リフロー強制
+    void mainCard.offsetWidth;
     mainCard.classList.add('shake');
   }
 
-  // ボタン切り替え
+  saveProgressToStorage();
+
+  // ステータスバッジを即時更新
+  const total = qs.length;
+  const cleared = state.clearedIds.length;
+  const remaining = total - cleared;
+  document.getElementById('quiz-progress-badge').textContent = `クリア：${cleared} / ${total}問（残り ${remaining}問）`;
+
   document.getElementById('draw-controls').classList.add('hidden');
   document.getElementById('next-controls').classList.remove('hidden');
 
-  // バックグラウンドでGASに正誤記録を送信（画面は待たせない）
+  // バックグラウンドでGASに正誤記録を送信
   sendResultToGAS({
     id: q.id,
     sentence: q.sentence,
@@ -299,7 +456,6 @@ document.getElementById('btn-check').addEventListener('click', async () => {
   });
 });
 
-// GASへ正誤履歴をPOST送信
 function sendResultToGAS(record) {
   fetch(GAS_WEB_APP_URL, {
     method: 'POST',
@@ -308,7 +464,7 @@ function sendResultToGAS(record) {
   }).catch(err => console.error('履歴保存エラー:', err));
 }
 
-// 書き直すボタン
+// 書き直すボタン（その場で練習し直す）
 document.getElementById('btn-retry').addEventListener('click', () => {
   drawer.clear();
   document.getElementById('feedback-area').classList.add('hidden');
@@ -319,18 +475,94 @@ document.getElementById('btn-retry').addEventListener('click', () => {
 
 // 次の問題へ
 document.getElementById('btn-next').addEventListener('click', () => {
-  currentIndex++;
-  if (currentIndex < currentList.length) {
-    renderQuestion();
-  } else {
-    document.getElementById('quiz-view').classList.add('hidden');
-    document.getElementById('result-view').classList.remove('hidden');
-    document.getElementById('final-score').textContent = `${score} / ${currentList.length} 問 正解`;
-  }
+  renderCurrentQuestion();
 });
 
-// もういちど挑戦する
-document.getElementById('btn-restart').addEventListener('click', () => {
-  const currentCat = document.getElementById('category-select').value;
-  startQuiz(currentCat);
+// 1周クリア後のボタン
+document.getElementById('btn-next-lap').addEventListener('click', () => {
+  startNewLap(currentCategory);
+  showView('quiz-view');
+  renderCurrentQuestion();
+});
+
+document.getElementById('btn-clear-home').addEventListener('click', () => {
+  startNewLap(currentCategory);
+  updateHomeView();
+  showView('home-view');
+});
+
+// ==========================================
+// タイトル5タップ：SSシートデータ確認画面
+// ==========================================
+function setupTitleSecretTap() {
+  const titleEl = document.getElementById('app-title');
+  let tapCount = 0;
+  let tapTimer = null;
+
+  titleEl.addEventListener('click', () => {
+    tapCount++;
+    clearTimeout(tapTimer);
+    if (tapCount >= 5) {
+      tapCount = 0;
+      openAdminView();
+    } else {
+      tapTimer = setTimeout(() => {
+        tapCount = 0;
+      }, 1500);
+    }
+  });
+}
+
+function openAdminView() {
+  syncCategoryProgress(currentCategory);
+  const state = progressStore[currentCategory];
+  const tbody = document.getElementById('ss-table-body');
+  tbody.innerHTML = '';
+
+  allQuestions.forEach(q => {
+    const tr = document.createElement('tr');
+    const isCleared = state.clearedIds.includes(q.id);
+    const cleanSentence = q.sentence.replace(/<[^>]*>/g, '');
+
+    tr.innerHTML = `
+      <td>${escapeHtml(q.id)}</td>
+      <td>${escapeHtml(cleanSentence)}</td>
+      <td>${escapeHtml(q.reading)}</td>
+      <td><strong>${escapeHtml(q.answer)}</strong></td>
+      <td>${escapeHtml(q.category)}</td>
+      <td>
+        <span class="status-pill ${isCleared ? 'done' : 'todo'}">
+          ${isCleared ? 'クリア済' : '未クリア'}
+        </span>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  showView('admin-view');
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+document.getElementById('btn-admin-back').addEventListener('click', () => {
+  updateHomeView();
+  showView('home-view');
+});
+
+document.getElementById('btn-reload-ss').addEventListener('click', async () => {
+  await fetchQuestionsFromGAS();
+  openAdminView();
+});
+
+document.getElementById('btn-reset-progress').addEventListener('click', () => {
+  if (!confirm('現在の周回とクリア状況を1周目（0問クリア）にリセットしますか？')) return;
+  delete progressStore[currentCategory];
+  syncCategoryProgress(currentCategory);
+  openAdminView();
 });
