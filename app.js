@@ -1,6 +1,6 @@
 // デプロイ済みGASのウェブアプリURL
 const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycby1pUdTn6Xd_GEHEdKOcCZUV4Bb-FNOq_3zY2v-phQAM1-N68jkwkHsUeK-cHOm52rE/exec";
-const STORAGE_KEY = "kanji_drill_progress_v1";
+const STORAGE_KEY = "kanji_drill_progress_v2";
 const PEN_MODE_KEY = "kanji_drill_pen_only_v1";
 
 let allQuestions = [];
@@ -94,32 +94,37 @@ function updatePenModeUI() {
 // 画面スクロール・スワイプ移動のロック
 // ==========================================
 function setupScreenScrollLock() {
-  // iPad Safari等で書くスペース以外を触った時の画面移動・バウンスを防止
   document.addEventListener('touchmove', (e) => {
-    // 管理者画面のテーブルスクロールだけは許可
     if (e.target.closest('.table-container')) return;
     if (document.body.classList.contains('screen-locked')) {
       e.preventDefault();
     }
   }, { passive: false });
 
-  // ピンチズーム防止（iOS Safari）
   document.addEventListener('gesturestart', (e) => {
     e.preventDefault();
   }, { passive: false });
 }
 
-// GASから問題データを取得
+// GASから問題データと保存済み進捗を取得
 async function fetchQuestionsFromGAS() {
   showView('loading-view');
   try {
-    const res = await fetch(GAS_WEB_APP_URL);
+    const cacheBuster = `${GAS_WEB_APP_URL}?t=${Date.now()}`;
+    const res = await fetch(cacheBuster);
     const data = await res.json();
     if (data.status === 'success' && data.questions.length > 0) {
       allQuestions = data.questions.map((q, idx) => ({
         ...q,
         id: String(q.id || (idx + 1))
       }));
+
+      // スプレッドシート「進捗」シートにデータがあれば優先して復元
+      if (data.progress && typeof data.progress === 'object') {
+        progressStore = data.progress;
+        saveProgressToStorage();
+      }
+
       setupCategories();
       syncCategoryProgress(currentCategory);
       updateHomeView();
@@ -145,7 +150,6 @@ function showView(viewId) {
   document.getElementById('btn-home').classList.toggle('hidden', !isQuiz);
   document.getElementById('category-select').classList.toggle('hidden', !isHome);
 
-  // 問題画面中は画面全体のスクロールを完全ロック
   document.body.classList.toggle('screen-locked', isQuiz);
   if (isQuiz) {
     window.scrollTo(0, 0);
@@ -193,8 +197,20 @@ function saveProgressToStorage() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(progressStore));
   } catch (e) {
-    console.error('保存エラー:', e);
+    console.error('ローカル保存エラー:', e);
   }
+}
+
+// 進捗のみをGAS（「進捗」シート）に同期保存
+function syncProgressOnlyToGAS() {
+  fetch(GAS_WEB_APP_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      type: 'sync_progress',
+      progress: progressStore
+    })
+  }).catch(err => console.error('進捗同期エラー:', err));
 }
 
 // スプレッドシートの問題追加・削除に合わせてキューを最新化
@@ -210,8 +226,8 @@ function syncCategoryProgress(category) {
     };
   } else {
     const state = progressStore[category];
-    state.clearedIds = state.clearedIds.filter(id => validIds.includes(id));
-    state.queueIds = state.queueIds.filter(id => validIds.includes(id));
+    state.clearedIds = (state.clearedIds || []).filter(id => validIds.includes(id));
+    state.queueIds = (state.queueIds || []).filter(id => validIds.includes(id));
 
     validIds.forEach(id => {
       if (!state.clearedIds.includes(id) && !state.queueIds.includes(id)) {
@@ -274,6 +290,7 @@ function startNewLap(category) {
   state.clearedIds = [];
   state.queueIds = qs.map(q => q.id);
   saveProgressToStorage();
+  syncProgressOnlyToGAS();
 }
 
 // 問題文の対象箇所を強調表示
@@ -347,24 +364,18 @@ function createDrawingController(canvas) {
     };
   }
 
-  // 入力が有効なペン／指かどうかを判定
   function isAllowedPointer(e) {
-    // Apple Pencil等のスタイラスは常に許可＆自動でApple Pencil専用モードをONにする
     if (e.pointerType === 'pen') {
       if (!penOnlyMode) {
         setPenOnlyMode(true);
       }
       return true;
     }
-    // PCのマウス操作は常に許可
     if (e.pointerType === 'mouse') {
       return true;
     }
-    // タッチ（指・手のひら）の場合
     if (e.pointerType === 'touch') {
-      // Apple Pencil専用モードがONならタッチはすべて無視（パームリジェクション）
       if (penOnlyMode) return false;
-      // 2本目以降の同時タッチや、手のひらのように接触面積が大きいタッチを無視
       if (!e.isPrimary) return false;
       if ((e.width && e.width > 22) || (e.height && e.height > 22)) return false;
       return true;
@@ -375,8 +386,6 @@ function createDrawingController(canvas) {
   canvas.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     if (!isAllowedPointer(e)) return;
-
-    // すでに別のペンが描画中の場合は無視（マルチタッチ混入防止）
     if (activePointerId !== null) return;
 
     activePointerId = e.pointerId;
@@ -470,7 +479,6 @@ async function recognizeText(strokes) {
   return [];
 }
 
-// 字形が完全に同一な「り/リ」「へ/ヘ」のみ正規化（誤正解を防ぐため厳密化）
 function normalizeStrictKana(str) {
   return str
     .replace(/リ/g, 'り')
@@ -480,7 +488,7 @@ function normalizeStrictKana(str) {
     .trim();
 }
 
-// 判定ボタン処理（厳密正誤判定＋先に進むのみ）
+// 判定ボタン処理
 document.getElementById('btn-check').addEventListener('click', async () => {
   const strokes = drawer.getStrokes();
   if (strokes.length === 0) {
@@ -509,7 +517,6 @@ document.getElementById('btn-check').addEventListener('click', async () => {
   const normalizedExpected = normalizeStrictKana(q.answer);
   const normalizedTop1 = normalizeStrictKana(recognizedTopWord);
 
-  // 第1候補（最有力認識結果）での厳密一致で判定（第2〜5候補の甘い一致による誤正解を防止）
   const isMatched = (normalizedTop1 === normalizedExpected);
 
   const feedbackArea = document.getElementById('feedback-area');
@@ -520,11 +527,9 @@ document.getElementById('btn-check').addEventListener('click', async () => {
   feedbackArea.classList.remove('hidden');
   playTone(isMatched);
 
-  // 先頭から取り出す
   state.queueIds.shift();
 
   if (isMatched) {
-    // 解けた問題は1周全部クリアするまで出題しない
     if (!state.clearedIds.includes(q.id)) {
       state.clearedIds.push(q.id);
     }
@@ -532,7 +537,6 @@ document.getElementById('btn-check').addEventListener('click', async () => {
     feedbackMark.className = "feedback-mark ok";
     feedbackDetail.textContent = `認識された文字：${recognizedTopWord}`;
   } else {
-    // 間違えた問題は5問先に再出題し、同じように扱う（残り問題数が5未満なら末尾へ挿入）
     const insertIndex = Math.min(5, state.queueIds.length);
     state.queueIds.splice(insertIndex, 0, q.id);
 
@@ -546,23 +550,23 @@ document.getElementById('btn-check').addEventListener('click', async () => {
 
   saveProgressToStorage();
 
-  // ステータスバッジを即時更新
   const total = qs.length;
   const cleared = state.clearedIds.length;
   const remaining = total - cleared;
   document.getElementById('quiz-progress-badge').textContent = `クリア：${cleared} / ${total}問（残り ${remaining}問）`;
 
-  // 「書き直す」は出さず、「次の問題へ」のみ表示
   document.getElementById('draw-controls').classList.add('hidden');
   document.getElementById('next-controls').classList.remove('hidden');
 
-  // バックグラウンドでGASに正誤記録を送信
+  // バックグラウンドでGASに正誤記録と最新進捗を同時送信
   sendResultToGAS({
+    type: 'answer',
     id: q.id,
     sentence: q.sentence,
     answer: q.answer,
     recognized: recognizedTopWord,
-    isCorrect: isMatched
+    isCorrect: isMatched,
+    progress: progressStore
   });
 });
 
@@ -571,7 +575,7 @@ function sendResultToGAS(record) {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify(record)
-  }).catch(err => console.error('履歴保存エラー:', err));
+  }).catch(err => console.error('履歴・進捗保存エラー:', err));
 }
 
 // 次の問題へ
@@ -665,5 +669,6 @@ document.getElementById('btn-reset-progress').addEventListener('click', () => {
   if (!confirm('現在の周回とクリア状況を1周目（0問クリア）にリセットしますか？')) return;
   delete progressStore[currentCategory];
   syncCategoryProgress(currentCategory);
+  syncProgressOnlyToGAS();
   openAdminView();
 });
