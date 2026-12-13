@@ -1,80 +1,705 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>漢字書き取りマスター</title>
-  <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>5問先リトライ学習アプリ</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #16a34a;
+      --danger: #dc2626;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --badge-bg: #eff6ff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background: var(--bg);
+      color: #0f172a;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 680px;
+    }
+
+    .screen {
+      display: none;
+      background: var(--card);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+      border: 1px solid var(--border);
+    }
+
+    .screen.active {
+      display: block;
+    }
+
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      gap: 12px;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 12px 18px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.05s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.99);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background: #e2e8f0;
+      color: #1e293b;
+    }
+
+    .btn-secondary:hover {
+      background: #cbd5e1;
+    }
+
+    .btn-danger {
+      background: #fee2e2;
+      color: var(--danger);
+    }
+
+    .btn-danger:hover {
+      background: #fecaca;
+    }
+
+    .btn-lg {
+      width: 100%;
+      padding: 16px;
+      font-size: 17px;
+    }
+
+    /* ホーム画面 */
+    .home-title {
+      font-size: 28px;
+      font-weight: 800;
+      margin: 12px 0 8px;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: pointer;
+      display: inline-block;
+    }
+
+    .home-subtitle {
+      color: var(--muted);
+      margin: 0 0 24px;
+      font-size: 14px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .stat-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      text-align: center;
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .stat-value {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .tap-hint {
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+      min-height: 18px;
+    }
+
+    /* 出題画面 */
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+      font-size: 13px;
+    }
+
+    .badge {
+      background: var(--badge-bg);
+      color: var(--primary);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+
+    .badge.retry {
+      background: #fef2f2;
+      color: var(--danger);
+    }
+
+    .question-text {
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.5;
+      margin: 12px 0 20px;
+    }
+
+    .choices {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .choice-btn {
+      text-align: left;
+      background: #f8fafc;
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      font-size: 15px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .choice-btn:hover:not(:disabled) {
+      border-color: var(--primary);
+      background: #eff6ff;
+    }
+
+    .choice-btn:disabled {
+      cursor: default;
+      opacity: 0.85;
+    }
+
+    .feedback {
+      margin-top: 18px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      font-weight: 600;
+      display: none;
+    }
+
+    .feedback.correct {
+      display: block;
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    .feedback.wrong {
+      display: block;
+      background: #fee2e2;
+      color: #991b1b;
+    }
+
+    .next-area {
+      margin-top: 16px;
+      display: none;
+    }
+
+    .next-area.show {
+      display: block;
+    }
+
+    .round-complete {
+      text-align: center;
+      padding: 20px 0;
+    }
+
+    /* 状況確認画面 */
+    .question-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .q-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: #f8fafc;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .q-item-title {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .q-item-status {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .correct-count-pill {
+      background: #e0e7ff;
+      color: #1e40af;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      white-space: nowrap;
+    }
+  </style>
 </head>
 <body>
-  <div id="zoom-container">
-    <header class="app-header">
-      <h1>漢字書き取りドリル</h1>
-      <div class="header-controls">
-        <select id="category-select" aria-label="単元選択">
-          <option value="all">すべての問題</option>
-        </select>
-        <span id="progress-badge">読込中...</span>
-      </div>
-    </header>
+  <div class="app">
+    <!-- ホーム画面 -->
+    <section id="homeScreen" class="screen active">
+      <h1 id="appTitle" class="home-title">クイズトレーニング</h1>
+      <p class="home-subtitle">間違えた問題は5問先に再出題。全問クリアで次の周回へ進みます。</p>
 
-    <main class="main-card" id="main-card">
-      <!-- ローディング表示 -->
-      <div id="loading-view" class="view">
-        <div class="spinner"></div>
-        <p>スプレッドシートから問題を読み込んでいます...</p>
-      </div>
-
-      <!-- 問題画面 -->
-      <div id="quiz-view" class="view hidden">
-        <div class="question-box">
-          <span class="reading-hint" id="reading-hint">よみ</span>
-          <p class="sentence-text" id="sentence-text">問題文がここに表示されます</p>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-label">現在の周回</div>
+          <div id="homeRound" class="stat-value">1周目</div>
         </div>
-
-        <!-- 横長フリーハンド手書きエリア（文字数ヒントなし） -->
-        <div class="canvas-wrapper">
-          <div class="wide-canvas-box">
-            <canvas id="handwriting-canvas" width="900" height="260"></canvas>
-          </div>
-          <p class="canvas-guide-text">※ 枠の中に横書きで答えを書いてください</p>
+        <div class="stat-box">
+          <div class="stat-label">今周クリア</div>
+          <div id="homeCleared" class="stat-value">0 / 0</div>
         </div>
-
-        <!-- 判定フィードバック表示 -->
-        <div id="feedback-area" class="feedback-area hidden">
-          <div id="feedback-mark" class="feedback-mark"></div>
-          <div id="feedback-detail" class="feedback-detail"></div>
-        </div>
-
-        <!-- 操作ボタン -->
-        <div class="action-buttons" id="draw-controls">
-          <button type="button" id="btn-undo" class="btn btn-sub">1画もどす</button>
-          <button type="button" id="btn-clear" class="btn btn-sub">ぜんぶ消す</button>
-          <button type="button" id="btn-check" class="btn btn-primary">判定する</button>
-        </div>
-
-        <div class="action-buttons hidden" id="next-controls">
-          <button type="button" id="btn-retry" class="btn btn-sub">書き直す</button>
-          <button type="button" id="btn-next" class="btn btn-primary">次の問題へ ▶</button>
+        <div class="stat-box">
+          <div class="stat-label">残り出題</div>
+          <div id="homeRemaining" class="stat-value">0問</div>
         </div>
       </div>
 
-      <!-- 完了画面 -->
-      <div id="result-view" class="view hidden">
-        <h2>おつかれさまでした！</h2>
-        <p class="score-text" id="final-score">0 / 0 問 正解</p>
-        <p class="sync-note">※解答履歴はスプレッドシートに記録されました</p>
-        <button type="button" id="btn-restart" class="btn btn-primary">もういちど挑戦する</button>
+      <button id="startQuizBtn" class="btn btn-primary btn-lg">問題を解く</button>
+      <div id="tapHint" class="tap-hint"></div>
+    </section>
+
+    <!-- 出題画面 -->
+    <section id="quizScreen" class="screen">
+      <div class="top-bar">
+        <button id="backFromQuizBtn" class="btn btn-secondary">ホームへ戻る</button>
+        <span id="quizRoundLabel" class="badge">1周目</span>
       </div>
-    </main>
+
+      <div id="quizPlayArea">
+        <div class="meta-row">
+          <span id="qNumberBadge" class="badge">問題 #1</span>
+          <span id="qAttemptBadge" class="badge">初見</span>
+          <span id="qQueueBadge" class="badge">今周残り: 0問</span>
+        </div>
+
+        <div id="questionText" class="question-text"></div>
+        <div id="choicesBox" class="choices"></div>
+        <div id="feedbackBox" class="feedback"></div>
+
+        <div id="nextArea" class="next-area">
+          <button id="nextBtn" class="btn btn-primary btn-lg">次の問題へ</button>
+        </div>
+      </div>
+
+      <div id="roundCompleteArea" class="round-complete" style="display: none;">
+        <h2 id="completeTitle">1周目クリア！</h2>
+        <p id="completeDesc" style="color: var(--muted); margin-bottom: 20px;">
+          全問に正解しました。次の周回へ進みます。
+        </p>
+        <button id="nextRoundBtn" class="btn btn-primary btn-lg">次の周回を始める</button>
+      </div>
+    </section>
+
+    <!-- 状況確認画面 -->
+    <section id="statusScreen" class="screen">
+      <div class="top-bar">
+        <button id="backFromStatusBtn" class="btn btn-secondary">ホームへ戻る</button>
+        <button id="resetDataBtn" class="btn btn-danger">履歴をリセット</button>
+      </div>
+
+      <h2 style="margin: 0 0 6px;">状況確認</h2>
+      <p style="color: var(--muted); font-size: 13px; margin: 0 0 12px;">
+        各周回につき正解回数は最大 +1 ずつ増えます（現在の周回：<strong id="statusRoundText">1周目</strong>）。
+      </p>
+
+      <div id="questionList" class="question-list"></div>
+    </section>
   </div>
 
-  <footer class="k-footer">
-    <a href="https://sites.google.com/view/k-system-lab/ホーム" target="_blank" rel="noopener noreferrer">
-      K-System Lab | Educational Tools &amp; System Solutions
-    </a>
-  </footer>
+  <script>
+    // お手持ちの問題データに差し替えてください
+    const SAMPLE_QUESTIONS = [
+      {
+        id: "q1",
+        question: "日本の首都はどこですか？",
+        choices: ["大阪", "東京", "京都", "札幌"],
+        answerIndex: 1
+      },
+      {
+        id: "q2",
+        question: "HTMLで段落を表すタグはどれですか？",
+        choices: ["<div>", "<p>", "<span>", "<h1>"],
+        answerIndex: 1
+      },
+      {
+        id: "q3",
+        question: "水分子の化学式として正しいものはどれですか？",
+        choices: ["CO2", "H2O", "NaCl", "O2"],
+        answerIndex: 1
+      },
+      {
+        id: "q4",
+        question: "1時間は何秒ですか？",
+        choices: ["60秒", "360秒", "3600秒", "6000秒"],
+        answerIndex: 2
+      },
+      {
+        id: "q5",
+        question: "太陽系で最も大きい惑星はどれですか？",
+        choices: ["火星", "土星", "木星", "金星"],
+        answerIndex: 2
+      },
+      {
+        id: "q6",
+        question: "JavaScriptで定数を宣言するキーワードはどれですか？",
+        choices: ["var", "let", "const", "static"],
+        answerIndex: 2
+      },
+      {
+        id: "q7",
+        question: "富士山がある都道府県は山梨県とどこですか？",
+        choices: ["長野県", "静岡県", "神奈川県", "岐阜県"],
+        answerIndex: 1
+      },
+      {
+        id: "q8",
+        question: "光合成を行う細胞小器官はどれですか？",
+        choices: ["ミトコンドリア", "葉緑体", "リボソーム", "核"],
+        answerIndex: 1
+      }
+    ];
 
-  <script src="app.js"></script>
+    const STORAGE_KEY = "quiz_5ahead_state_v1";
+    const RETRY_OFFSET = 5; // 間違えたときに何問先に再出題するか
+
+    function createInitialState() {
+      const queue = SAMPLE_QUESTIONS.map((q) => q.id);
+      const progress = {};
+      SAMPLE_QUESTIONS.forEach((q) => {
+        progress[q.id] = {
+          correctCount: 0,       // 累計正解回数（1周回につき最大+1）
+          clearedInRound: false, // 現在の周回で正解済みかどうか
+          attemptsInRound: 0     // 現在の周回での出題回数（1なら初見、2以上なら再出題）
+        };
+      });
+
+      return {
+        round: 1,
+        queue,
+        progress
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return createInitialState();
+        const parsed = JSON.parse(raw);
+
+        // 問題リストの変更に備えて整合性を確保
+        const validIds = new Set(SAMPLE_QUESTIONS.map((q) => q.id));
+        const base = createInitialState();
+
+        const mergedProgress = {};
+        SAMPLE_QUESTIONS.forEach((q) => {
+          const saved = parsed.progress && parsed.progress[q.id];
+          mergedProgress[q.id] = saved
+            ? {
+                correctCount: Number(saved.correctCount) || 0,
+                clearedInRound: Boolean(saved.clearedInRound),
+                attemptsInRound: Number(saved.attemptsInRound) || 0
+              }
+            : base.progress[q.id];
+        });
+
+        let mergedQueue = Array.isArray(parsed.queue)
+          ? parsed.queue.filter((id) => validIds.has(id) && !mergedProgress[id].clearedInRound)
+          : [];
+
+        // 未クリアなのにキューから漏れている問題があれば末尾に追加
+        SAMPLE_QUESTIONS.forEach((q) => {
+          if (!mergedProgress[q.id].clearedInRound && !mergedQueue.includes(q.id)) {
+            mergedQueue.push(q.id);
+          }
+        });
+
+        return {
+          round: Number(parsed.round) || 1,
+          queue: mergedQueue,
+          progress: mergedProgress
+        };
+      } catch (e) {
+        return createInitialState();
+      }
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    let state = loadState();
+    let answeredCurrent = false;
+
+    // 画面要素
+    const screens = {
+      home: document.getElementById("homeScreen"),
+      quiz: document.getElementById("quizScreen"),
+      status: document.getElementById("statusScreen")
+    };
+
+    function showScreen(name) {
+      Object.values(screens).forEach((el) => el.classList.remove("active"));
+      screens[name].classList.add("active");
+
+      if (name === "home") renderHome();
+      if (name === "quiz") renderQuiz();
+      if (name === "status") renderStatus();
+    }
+
+    // ホーム画面描画＆タイトル5回タップ判定
+    const appTitle = document.getElementById("appTitle");
+    const tapHint = document.getElementById("tapHint");
+    let recentTaps = [];
+
+    appTitle.addEventListener("click", () => {
+      const now = Date.now();
+      // 2秒以内のタップのみカウント
+      recentTaps = recentTaps.filter((t) => now - t <= 2000);
+      recentTaps.push(now);
+
+      if (recentTaps.length >= 5) {
+        recentTaps = [];
+        tapHint.textContent = "";
+        showScreen("status");
+      } else {
+        tapHint.textContent = `状況確認まであと ${5 - recentTaps.length} 回タップ`;
+      }
+    });
+
+    function renderHome() {
+      const total = SAMPLE_QUESTIONS.length;
+      const clearedCount = SAMPLE_QUESTIONS.filter((q) => state.progress[q.id].clearedInRound).length;
+      document.getElementById("homeRound").textContent = `${state.round}周目`;
+      document.getElementById("homeCleared").textContent = `${clearedCount} / ${total}`;
+      document.getElementById("homeRemaining").textContent = `${state.queue.length}問`;
+    }
+
+    document.getElementById("startQuizBtn").addEventListener("click", () => {
+      showScreen("quiz");
+    });
+
+    // 出題画面ロジック
+    const quizPlayArea = document.getElementById("quizPlayArea");
+    const roundCompleteArea = document.getElementById("roundCompleteArea");
+    const questionTextEl = document.getElementById("questionText");
+    const choicesBoxEl = document.getElementById("choicesBox");
+    const feedbackBoxEl = document.getElementById("feedbackBox");
+    const nextAreaEl = document.getElementById("nextArea");
+    const nextBtnEl = document.getElementById("nextBtn");
+
+    function getQuestionById(id) {
+      return SAMPLE_QUESTIONS.find((q) => q.id === id);
+    }
+
+    function renderQuiz() {
+      answeredCurrent = false;
+      feedbackBoxEl.className = "feedback";
+      feedbackBoxEl.textContent = "";
+      nextAreaEl.classList.remove("show");
+
+      document.getElementById("quizRoundLabel").textContent = `${state.round}周目`;
+
+      if (state.queue.length === 0) {
+        quizPlayArea.style.display = "none";
+        roundCompleteArea.style.display = "block";
+        document.getElementById("completeTitle").textContent = `${state.round}周目クリア！`;
+        document.getElementById("completeDesc").textContent =
+          `全${SAMPLE_QUESTIONS.length}問に正解しました。ボタンを押すと${state.round + 1}周目を開始します。`;
+        return;
+      }
+
+      quizPlayArea.style.display = "block";
+      roundCompleteArea.style.display = "none";
+
+      const currentId = state.queue[0];
+      const q = getQuestionById(currentId);
+      const p = state.progress[currentId];
+
+      // この周回で表示される回数（今回表示分を含める）
+      const displayAttempt = p.attemptsInRound + 1;
+      document.getElementById("qNumberBadge").textContent = `問題 (${q.id})`;
+
+      const attemptBadge = document.getElementById("qAttemptBadge");
+      if (displayAttempt === 1) {
+        attemptBadge.textContent = "初見";
+        attemptBadge.classList.remove("retry");
+      } else {
+        attemptBadge.textContent = `再出題（${displayAttempt}回目）`;
+        attemptBadge.classList.add("retry");
+      }
+
+      document.getElementById("qQueueBadge").textContent = `今周残り: ${state.queue.length}問`;
+      questionTextEl.textContent = q.question;
+      choicesBoxEl.innerHTML = "";
+
+      q.choices.forEach((choice, idx) => {
+        const btn = document.createElement("button");
+        btn.className = "choice-btn";
+        btn.textContent = choice;
+        btn.addEventListener("click", () => handleAnswer(currentId, idx));
+        choicesBoxEl.appendChild(btn);
+      });
+    }
+
+    function handleAnswer(questionId, selectedIndex) {
+      if (answeredCurrent) return;
+      answeredCurrent = true;
+
+      const q = getQuestionById(questionId);
+      const p = state.progress[questionId];
+      p.attemptsInRound += 1;
+
+      const buttons = choicesBoxEl.querySelectorAll("button");
+      buttons.forEach((b) => (b.disabled = true));
+
+      const isCorrect = selectedIndex === q.answerIndex;
+
+      // 先頭の問題を取り出す
+      state.queue.shift();
+
+      if (isCorrect) {
+        // 1周回につき正解回数の加算は最大+1まで
+        if (!p.clearedInRound) {
+          p.clearedInRound = true;
+          p.correctCount += 1;
+        }
+        feedbackBoxEl.className = "feedback correct";
+        feedbackBoxEl.textContent = `正解！今周クリア済みになりました（通算正解回数：${p.correctCount}回）。`;
+      } else {
+        // 今の位置（先頭をshiftした後の配列基準）から5問先（インデックス4）に挿入
+        // 残りが少ない場合は末尾に追加
+        const insertIndex = Math.min(RETRY_OFFSET - 1, state.queue.length);
+        state.queue.splice(insertIndex, 0, questionId);
+
+        const actualAhead = insertIndex + 1;
+        feedbackBoxEl.className = "feedback wrong";
+        feedbackBoxEl.textContent = `不正解。${actualAhead}問先に再出題します。`;
+      }
+
+      saveState();
+      nextAreaEl.classList.add("show");
+    }
+
+    nextBtnEl.addEventListener("click", () => {
+      renderQuiz();
+    });
+
+    document.getElementById("nextRoundBtn").addEventListener("click", () => {
+      state.round += 1;
+      state.queue = SAMPLE_QUESTIONS.map((q) => q.id);
+      SAMPLE_QUESTIONS.forEach((q) => {
+        state.progress[q.id].clearedInRound = false;
+        state.progress[q.id].attemptsInRound = 0;
+      });
+      saveState();
+      renderQuiz();
+    });
+
+    document.getElementById("backFromQuizBtn").addEventListener("click", () => {
+      showScreen("home");
+    });
+
+    // 状況確認画面
+    function renderStatus() {
+      document.getElementById("statusRoundText").textContent = `${state.round}周目`;
+      const listEl = document.getElementById("questionList");
+      listEl.innerHTML = "";
+
+      SAMPLE_QUESTIONS.forEach((q) => {
+        const p = state.progress[q.id];
+        const queueIndex = state.queue.indexOf(q.id);
+
+        let statusLabel = "未出題";
+        if (p.clearedInRound) {
+          statusLabel = `${state.round}周目クリア済み`;
+        } else if (queueIndex > 0) {
+          statusLabel = `再出題待ち（あと${queueIndex}問先）`;
+        } else if (queueIndex === 0) {
+          statusLabel = "次の出題対象";
+        }
+
+        const item = document.createElement("div");
+        item.className = "q-item";
+        item.innerHTML = `
+          <div>
+            <div class="q-item-title">${q.question}</div>
+            <div class="q-item-status">状態：${statusLabel}</div>
+          </div>
+          <div class="correct-count-pill">正解 ${p.correctCount}回</div>
+        `;
+        listEl.appendChild(item);
+      });
+    }
+
+    document.getElementById("backFromStatusBtn").addEventListener("click", () => {
+      showScreen("home");
+    });
+
+    document.getElementById("resetDataBtn").addEventListener("click", () => {
+      if (!confirm("学習履歴と正解回数をすべてリセットしますか？")) return;
+      state = createInitialState();
+      saveState();
+      renderStatus();
+    });
+
+    // 初期描画
+    saveState();
+    renderHome();
+  </script>
 </body>
 </html>
