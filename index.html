@@ -22,13 +22,13 @@
       <!-- ローディング表示 -->
       <div id="loading-view" class="view">
         <div class="spinner"></div>
-        <p>スプレッドシートから問題と進捗を読み込んでいます...</p>
+        <p>スプレッドシートから問題と記録を読み込んでいます...</p>
       </div>
 
       <!-- ホーム画面 -->
       <div id="home-view" class="view hidden">
         <h2 class="home-title">クイズトレーニング</h2>
-        <p class="home-desc">間違えた問題は5問先に再出題。全問クリアで次の周回へ進みます。</p>
+        <p class="home-desc">間違えた問題は5問先に再出題。全問「○」で次の周回（F列→G列…）へ進みます。</p>
 
         <div class="stats-grid">
           <div class="stat-card">
@@ -36,7 +36,7 @@
             <span class="stat-value" id="stat-lap">1周目</span>
           </div>
           <div class="stat-card">
-            <span class="stat-label">今周クリア</span>
+            <span class="stat-label">今周クリア（○）</span>
             <span class="stat-value" id="stat-cleared">0 / 0問</span>
           </div>
           <div class="stat-card">
@@ -96,7 +96,7 @@
       <div id="lap-clear-view" class="view hidden">
         <div class="celebration-icon">🎉</div>
         <h2 id="lap-clear-title">1周目 全問クリア！</h2>
-        <p class="sync-note">すべての問題に正解しました。次の周回へ進めます。</p>
+        <p class="sync-note">すべての問題が「○」になりました。次の周回へ進めます。</p>
         <div class="action-buttons">
           <button type="button" id="btn-next-lap" class="btn btn-primary">次の周回へ進む ▶</button>
           <button type="button" id="btn-clear-home" class="btn btn-sub">ホームへ戻る</button>
@@ -106,26 +106,26 @@
       <!-- 管理者用：SSシートデータ確認画面（タイトル5タップで表示） -->
       <div id="admin-view" class="view hidden">
         <div class="admin-header">
-          <h2>スプレッドシートデータ確認</h2>
+          <h2>問題シートデータ確認</h2>
           <button type="button" id="btn-admin-back" class="btn btn-sub">戻る</button>
         </div>
-        <p class="admin-subtext">現在読み込まれているシートの問題一覧と今周のクリア状況です。</p>
+        <p class="admin-subtext">「問題」シートのA〜E列と、F列以降（1周目・2周目…）の○/×記録です。</p>
 
         <div class="admin-actions">
           <button type="button" id="btn-reload-ss" class="btn btn-primary">SSデータを再読込</button>
-          <button type="button" id="btn-reset-progress" class="btn btn-danger">進捗を1周目にリセット</button>
+          <button type="button" id="btn-reset-progress" class="btn btn-danger">F列以降の○/×をリセット</button>
         </div>
 
         <div class="table-container">
           <table class="ss-table">
             <thead>
-              <tr>
+              <tr id="ss-table-head">
                 <th>ID</th>
                 <th>問題文</th>
                 <th>読み</th>
                 <th>正解</th>
                 <th>単元</th>
-                <th>今周状態</th>
+                <th>1周目</th>
               </tr>
             </thead>
             <tbody id="ss-table-body"></tbody>

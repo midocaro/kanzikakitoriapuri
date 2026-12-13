@@ -389,22 +389,20 @@ select {
   color: #334155;
 }
 
-.status-pill {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 0.8rem;
-  font-weight: bold;
-}
-
-.status-pill.done {
-  background: #dcfce7;
+.mark-ok {
   color: var(--correct);
+  font-weight: bold;
+  font-size: 1.05rem;
 }
 
-.status-pill.todo {
-  background: #fef3c7;
-  color: #b45309;
+.mark-ng {
+  color: var(--wrong);
+  font-weight: bold;
+  font-size: 1.05rem;
+}
+
+.mark-empty {
+  color: #cbd5e1;
 }
 
 .celebration-icon {

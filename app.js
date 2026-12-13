@@ -1,15 +1,13 @@
 // デプロイ済みGASのウェブアプリURL
 const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycby1pUdTn6Xd_GEHEdKOcCZUV4Bb-FNOq_3zY2v-phQAM1-N68jkwkHsUeK-cHOm52rE/exec";
-const STORAGE_KEY = "kanji_drill_progress_v2";
 const PEN_MODE_KEY = "kanji_drill_pen_only_v1";
 
 let allQuestions = [];
 let currentCategory = "all";
+let currentLap = 1;       // 現在の周回（1 = F列, 2 = G列, 3 = H列...）
+let queueIds = [];        // 今周の未クリア問題IDキュー
 let drawer = null;
 let penOnlyMode = false;
-
-// 単元ごとの進捗状態マップ: { [category]: { lap: 1, clearedIds: [...], queueIds: [...] } }
-let progressStore = {};
 
 // Web Audio API 効果音
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -43,7 +41,6 @@ function playTone(isCorrect) {
 window.addEventListener('DOMContentLoaded', async () => {
   const canvas = document.getElementById('handwriting-canvas');
   drawer = createDrawingController(canvas);
-  loadProgressFromStorage();
   initPenMode();
   setupScreenScrollLock();
   setupTitleSecretTap();
@@ -106,7 +103,9 @@ function setupScreenScrollLock() {
   }, { passive: false });
 }
 
-// GASから問題データと保存済み進捗を取得
+// ==========================================
+// GAS「問題」シート（F列以降が1周目・2周目…）からデータ取得
+// ==========================================
 async function fetchQuestionsFromGAS() {
   showView('loading-view');
   try {
@@ -116,25 +115,62 @@ async function fetchQuestionsFromGAS() {
     if (data.status === 'success' && data.questions.length > 0) {
       allQuestions = data.questions.map((q, idx) => ({
         ...q,
-        id: String(q.id || (idx + 1))
+        id: String(q.id || (idx + 1)),
+        results: Array.isArray(q.results) ? q.results : []
       }));
 
-      // スプレッドシート「進捗」シートにデータがあれば優先して復元
-      if (data.progress && typeof data.progress === 'object') {
-        progressStore = data.progress;
-        saveProgressToStorage();
-      }
-
       setupCategories();
-      syncCategoryProgress(currentCategory);
+      rebuildQueueFromSheet(currentCategory, true);
       updateHomeView();
       showView('home-view');
     } else {
-      alert('スプレッドシートに問題データが見つかりませんでした。');
+      alert('スプレッドシートの「問題」シートにデータが見つかりませんでした。');
     }
   } catch (err) {
     console.error(err);
     alert('GASとの通信に失敗しました。URLとデプロイ設定（全員にアクセス許可）を確認してください。');
+  }
+}
+
+// 「○」判定ヘルパー（全角・半角の丸に対応）
+function isCircleMark(val) {
+  const s = String(val || '').trim();
+  return s === '○' || s === '〇';
+}
+
+// シートのF列以降を見て、現在の周回(lap)と未クリアキューを計算
+function rebuildQueueFromSheet(category, resetQueueOrder = false) {
+  const qs = getCategoryQuestions(category);
+  if (qs.length === 0) {
+    currentLap = 1;
+    queueIds = [];
+    return;
+  }
+
+  // F列(index 0 = 1周目)から順に調べ、全員が「○」ではない最初の列を現在の周回とする
+  let lapIndex = 0;
+  while (true) {
+    const allClearedInThisLap = qs.every(q => isCircleMark(q.results[lapIndex]));
+    if (!allClearedInThisLap) {
+      break;
+    }
+    lapIndex++;
+  }
+
+  const detectedLap = lapIndex + 1;
+  const unclearedIds = qs
+    .filter(q => !isCircleMark(q.results[lapIndex]))
+    .map(q => q.id);
+
+  if (resetQueueOrder || detectedLap !== currentLap || queueIds.length === 0) {
+    currentLap = detectedLap;
+    queueIds = [...unclearedIds];
+  } else {
+    // 既存の並び順（5問先挿入など）を維持しつつ、すでに○になった問題を除外
+    queueIds = queueIds.filter(id => unclearedIds.includes(id));
+    unclearedIds.forEach(id => {
+      if (!queueIds.includes(id)) queueIds.push(id);
+    });
   }
 }
 
@@ -172,7 +208,7 @@ function setupCategories() {
 
 document.getElementById('category-select').addEventListener('change', (e) => {
   currentCategory = e.target.value;
-  syncCategoryProgress(currentCategory);
+  rebuildQueueFromSheet(currentCategory, true);
   updateHomeView();
 });
 
@@ -183,93 +219,29 @@ function getCategoryQuestions(category) {
     : allQuestions.filter(q => q.category === category);
 }
 
-// ローカルストレージ読み書き
-function loadProgressFromStorage() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) progressStore = JSON.parse(raw);
-  } catch (e) {
-    progressStore = {};
-  }
-}
-
-function saveProgressToStorage() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(progressStore));
-  } catch (e) {
-    console.error('ローカル保存エラー:', e);
-  }
-}
-
-// 進捗のみをGAS（「進捗」シート）に同期保存
-function syncProgressOnlyToGAS() {
-  fetch(GAS_WEB_APP_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({
-      type: 'sync_progress',
-      progress: progressStore
-    })
-  }).catch(err => console.error('進捗同期エラー:', err));
-}
-
-// スプレッドシートの問題追加・削除に合わせてキューを最新化
-function syncCategoryProgress(category) {
-  const qs = getCategoryQuestions(category);
-  const validIds = qs.map(q => q.id);
-
-  if (!progressStore[category]) {
-    progressStore[category] = {
-      lap: 1,
-      clearedIds: [],
-      queueIds: [...validIds]
-    };
-  } else {
-    const state = progressStore[category];
-    state.clearedIds = (state.clearedIds || []).filter(id => validIds.includes(id));
-    state.queueIds = (state.queueIds || []).filter(id => validIds.includes(id));
-
-    validIds.forEach(id => {
-      if (!state.clearedIds.includes(id) && !state.queueIds.includes(id)) {
-        state.queueIds.push(id);
-      }
-    });
-
-    if (state.queueIds.length === 0 && validIds.length > 0 && state.clearedIds.length < validIds.length) {
-      state.queueIds = validIds.filter(id => !state.clearedIds.includes(id));
-    }
-  }
-  saveProgressToStorage();
-}
-
 // ホーム画面の表示更新
 function updateHomeView() {
-  syncCategoryProgress(currentCategory);
+  rebuildQueueFromSheet(currentCategory, false);
   const qs = getCategoryQuestions(currentCategory);
-  const state = progressStore[currentCategory];
+  const lapIndex = currentLap - 1;
 
   const total = qs.length;
-  const cleared = state.clearedIds.length;
+  const cleared = qs.filter(q => isCircleMark(q.results[lapIndex])).length;
   const remaining = Math.max(0, total - cleared);
 
-  document.getElementById('stat-lap').textContent = `${state.lap}周目`;
+  document.getElementById('stat-lap').textContent = `${currentLap}周目`;
   document.getElementById('stat-cleared').textContent = `${cleared} / ${total}問`;
   document.getElementById('stat-remaining').textContent = `${remaining}問`;
 }
 
 // 「問題を解く」ボタン
 document.getElementById('btn-start').addEventListener('click', () => {
-  syncCategoryProgress(currentCategory);
-  const state = progressStore[currentCategory];
+  rebuildQueueFromSheet(currentCategory, false);
   const qs = getCategoryQuestions(currentCategory);
 
   if (qs.length === 0) {
     alert('この単元には問題がありません。');
     return;
-  }
-
-  if (state.queueIds.length === 0) {
-    startNewLap(currentCategory);
   }
 
   showView('quiz-view');
@@ -282,17 +254,6 @@ document.getElementById('btn-home').addEventListener('click', () => {
   showView('home-view');
 });
 
-// 新しい周回を開始
-function startNewLap(category) {
-  const qs = getCategoryQuestions(category);
-  const state = progressStore[category];
-  state.lap += 1;
-  state.clearedIds = [];
-  state.queueIds = qs.map(q => q.id);
-  saveProgressToStorage();
-  syncProgressOnlyToGAS();
-}
-
 // 問題文の対象箇所を強調表示
 function formatSentence(sentence, reading) {
   if (sentence.includes('<b>')) return sentence;
@@ -304,29 +265,28 @@ function formatSentence(sentence, reading) {
 
 // 現在の問題（キューの先頭）を描画
 function renderCurrentQuestion() {
-  const state = progressStore[currentCategory];
   const qs = getCategoryQuestions(currentCategory);
+  const lapIndex = currentLap - 1;
 
-  if (state.queueIds.length === 0) {
-    document.getElementById('lap-clear-title').textContent = `${state.lap}周目 全問クリア！`;
+  if (queueIds.length === 0) {
+    document.getElementById('lap-clear-title').textContent = `${currentLap}周目 全問クリア！`;
     showView('lap-clear-view');
     return;
   }
 
-  const currentId = state.queueIds[0];
+  const currentId = queueIds[0];
   const q = qs.find(item => item.id === currentId);
   if (!q) {
-    state.queueIds.shift();
-    saveProgressToStorage();
+    queueIds.shift();
     renderCurrentQuestion();
     return;
   }
 
   const total = qs.length;
-  const cleared = state.clearedIds.length;
+  const cleared = qs.filter(item => isCircleMark(item.results[lapIndex])).length;
   const remaining = total - cleared;
 
-  document.getElementById('quiz-lap-badge').textContent = `${state.lap}周目`;
+  document.getElementById('quiz-lap-badge').textContent = `${currentLap}周目`;
   document.getElementById('quiz-progress-badge').textContent = `クリア：${cleared} / ${total}問（残り ${remaining}問）`;
   document.getElementById('reading-hint').textContent = `よみ：${q.reading}`;
   document.getElementById('sentence-text').innerHTML = formatSentence(q.sentence, q.reading);
@@ -488,7 +448,7 @@ function normalizeStrictKana(str) {
     .trim();
 }
 
-// 判定ボタン処理
+// 判定ボタン処理（「問題」シートの該当周回列に ○ または × を記録）
 document.getElementById('btn-check').addEventListener('click', async () => {
   const strokes = drawer.getStrokes();
   if (strokes.length === 0) {
@@ -499,10 +459,10 @@ document.getElementById('btn-check').addEventListener('click', async () => {
   const btnCheck = document.getElementById('btn-check');
   btnCheck.disabled = true;
 
-  const state = progressStore[currentCategory];
   const qs = getCategoryQuestions(currentCategory);
-  const currentId = state.queueIds[0];
+  const currentId = queueIds[0];
   const q = qs.find(item => item.id === currentId);
+  const lapIndex = currentLap - 1;
 
   let candidates = [];
   try {
@@ -527,18 +487,22 @@ document.getElementById('btn-check').addEventListener('click', async () => {
   feedbackArea.classList.remove('hidden');
   playTone(isMatched);
 
-  state.queueIds.shift();
+  queueIds.shift();
+
+  // メモリ上のシート配列にも即座に「○」または「×」を反映
+  while (q.results.length <= lapIndex) {
+    q.results.push('');
+  }
+  q.results[lapIndex] = isMatched ? '○' : '×';
 
   if (isMatched) {
-    if (!state.clearedIds.includes(q.id)) {
-      state.clearedIds.push(q.id);
-    }
     feedbackMark.textContent = `⭕ 正解！「${q.answer}」`;
     feedbackMark.className = "feedback-mark ok";
     feedbackDetail.textContent = `認識された文字：${recognizedTopWord}`;
   } else {
-    const insertIndex = Math.min(5, state.queueIds.length);
-    state.queueIds.splice(insertIndex, 0, q.id);
+    // 間違えた問題は5問先に再出題
+    const insertIndex = Math.min(5, queueIds.length);
+    queueIds.splice(insertIndex, 0, q.id);
 
     feedbackMark.textContent = `❌ 不正解… 正解は「${q.answer}」`;
     feedbackMark.className = "feedback-mark ng";
@@ -548,25 +512,23 @@ document.getElementById('btn-check').addEventListener('click', async () => {
     mainCard.classList.add('shake');
   }
 
-  saveProgressToStorage();
-
   const total = qs.length;
-  const cleared = state.clearedIds.length;
+  const cleared = qs.filter(item => isCircleMark(item.results[lapIndex])).length;
   const remaining = total - cleared;
   document.getElementById('quiz-progress-badge').textContent = `クリア：${cleared} / ${total}問（残り ${remaining}問）`;
 
   document.getElementById('draw-controls').classList.add('hidden');
   document.getElementById('next-controls').classList.remove('hidden');
 
-  // バックグラウンドでGASに正誤記録と最新進捗を同時送信
+  // バックグラウンドでGASへ送信（「問題」シートのF列以降に ○ / × を書き込み）
   sendResultToGAS({
     type: 'answer',
     id: q.id,
+    lap: currentLap,
     sentence: q.sentence,
     answer: q.answer,
     recognized: recognizedTopWord,
-    isCorrect: isMatched,
-    progress: progressStore
+    isCorrect: isMatched
   });
 });
 
@@ -575,7 +537,7 @@ function sendResultToGAS(record) {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify(record)
-  }).catch(err => console.error('履歴・進捗保存エラー:', err));
+  }).catch(err => console.error('シート記録エラー:', err));
 }
 
 // 次の問題へ
@@ -583,15 +545,15 @@ document.getElementById('btn-next').addEventListener('click', () => {
   renderCurrentQuestion();
 });
 
-// 1周クリア後のボタン
+// 1周クリア後のボタン（次の周回へ自動で繰り上がり）
 document.getElementById('btn-next-lap').addEventListener('click', () => {
-  startNewLap(currentCategory);
+  rebuildQueueFromSheet(currentCategory, true);
   showView('quiz-view');
   renderCurrentQuestion();
 });
 
 document.getElementById('btn-clear-home').addEventListener('click', () => {
-  startNewLap(currentCategory);
+  rebuildQueueFromSheet(currentCategory, true);
   updateHomeView();
   showView('home-view');
 });
@@ -619,28 +581,42 @@ function setupTitleSecretTap() {
 }
 
 function openAdminView() {
-  syncCategoryProgress(currentCategory);
-  const state = progressStore[currentCategory];
+  const thead = document.getElementById('ss-table-head');
   const tbody = document.getElementById('ss-table-body');
-  tbody.innerHTML = '';
 
+  // 最大周回数に合わせて列ヘッダー（1周目, 2周目...）を動的生成
+  const maxLaps = Math.max(1, currentLap, ...allQuestions.map(q => q.results.length));
+  let headHtml = '<th>ID</th><th>問題文</th><th>読み</th><th>正解</th><th>単元</th>';
+  for (let i = 1; i <= maxLaps; i++) {
+    headHtml += `<th>${i}周目</th>`;
+  }
+  thead.innerHTML = headHtml;
+
+  tbody.innerHTML = '';
   allQuestions.forEach(q => {
     const tr = document.createElement('tr');
-    const isCleared = state.clearedIds.includes(q.id);
     const cleanSentence = q.sentence.replace(/<[^>]*>/g, '');
 
-    tr.innerHTML = `
+    let rowHtml = `
       <td>${escapeHtml(q.id)}</td>
       <td>${escapeHtml(cleanSentence)}</td>
       <td>${escapeHtml(q.reading)}</td>
       <td><strong>${escapeHtml(q.answer)}</strong></td>
       <td>${escapeHtml(q.category)}</td>
-      <td>
-        <span class="status-pill ${isCleared ? 'done' : 'todo'}">
-          ${isCleared ? 'クリア済' : '未クリア'}
-        </span>
-      </td>
     `;
+
+    for (let i = 0; i < maxLaps; i++) {
+      const val = String(q.results[i] || '').trim();
+      if (isCircleMark(val)) {
+        rowHtml += '<td><span class="mark-ok">○</span></td>';
+      } else if (val === '×' || val === '✕') {
+        rowHtml += '<td><span class="mark-ng">×</span></td>';
+      } else {
+        rowHtml += '<td><span class="mark-empty">-</span></td>';
+      }
+    }
+
+    tr.innerHTML = rowHtml;
     tbody.appendChild(tr);
   });
 
@@ -665,10 +641,25 @@ document.getElementById('btn-reload-ss').addEventListener('click', async () => {
   openAdminView();
 });
 
-document.getElementById('btn-reset-progress').addEventListener('click', () => {
-  if (!confirm('現在の周回とクリア状況を1周目（0問クリア）にリセットしますか？')) return;
-  delete progressStore[currentCategory];
-  syncCategoryProgress(currentCategory);
-  syncProgressOnlyToGAS();
+document.getElementById('btn-reset-progress').addEventListener('click', async () => {
+  if (!confirm('「問題」シートのF列以降の○/×をすべて消去して1周目に戻しますか？')) return;
+
+  // メモリ上をクリア
+  allQuestions.forEach(q => {
+    if (currentCategory === 'all' || q.category === currentCategory) {
+      q.results = [];
+    }
+  });
+  rebuildQueueFromSheet(currentCategory, true);
   openAdminView();
+
+  // GAS側にもF列以降クリアを送信
+  fetch(GAS_WEB_APP_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      type: 'reset',
+      category: currentCategory
+    })
+  }).catch(err => console.error('リセットエラー:', err));
 });
